@@ -1,7 +1,7 @@
 // Funciona sem internet depois da primeira visita. Sempre tenta a versão mais nova primeiro.
-const CACHE = 'meubolso-v1';
-const FILES = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/data.js', 'js/store.js', 'js/charts.js',
-  'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'meubolso-v2';
+const FILES = ['./', 'index.html', 'app.css', 'app.js', 'data.js', 'store.js', 'charts.js',
+  'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });

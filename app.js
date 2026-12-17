@@ -652,8 +652,8 @@ async function checkNotify() {
   const body = al.slice(0, 3).map((a) => a.text).join('\n');
   try {
     const reg = await navigator.serviceWorker?.getRegistration?.();
-    if (reg) await reg.showNotification('Meu Bolso', { body, icon: 'icons/icon-192.png', tag: 'meubolso-' + today });
-    else new Notification('Meu Bolso', { body, icon: 'icons/icon-192.png' });
+    if (reg) await reg.showNotification('Meu Bolso', { body, icon: 'icon-192.png', tag: 'meubolso-' + today });
+    else new Notification('Meu Bolso', { body, icon: 'icon-192.png' });
   } catch {}
 }
 
