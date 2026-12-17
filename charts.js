@@ -22,22 +22,21 @@ export function donut(segments, { size = 150, thickness = 22, center = '' , sub 
 }
 
 // Barras lado a lado: months = [{ ym, income, out }]
-export function bars(months, { height = 150 } = {}) {
-  const w = 320, padB = 22, padT = 10;
+export function bars(months, { height = 128 } = {}) {
+  const w = 320, padT = 8;
   const max = Math.max(1, ...months.flatMap((m) => [m.income, m.out]));
   const slot = w / months.length;
   const bw = Math.min(16, slot / 3);
-  const h = height - padB - padT;
-  const y = (v) => padT + h - (v / max) * h;
+  const h = height - padT;
   let g = '';
   months.forEach((m, i) => {
     const x = i * slot + slot / 2;
     const hi = Math.max(m.income ? 2 : 0, (m.income / max) * h);
     const ho = Math.max(m.out ? 2 : 0, (m.out / max) * h);
-    g += `<rect x="${x - bw - 1}" y="${padT + h - hi}" width="${bw}" height="${hi}" rx="3" fill="var(--good)"><title>Entradas ${money(m.income)}</title></rect>`;
-    g += `<rect x="${x + 1}" y="${padT + h - ho}" width="${bw}" height="${ho}" rx="3" fill="${m.out > m.income ? 'var(--bad)' : 'var(--out)'}"><title>Saídas ${money(m.out)}</title></rect>`;
-    g += `<text x="${x}" y="${height - 6}" text-anchor="middle" class="axis${m.current ? ' cur' : ''}">${monthShort(m.ym)}</text>`;
+    g += `<rect x="${x - bw - 1}" y="${height - hi}" width="${bw}" height="${hi}" rx="3" fill="var(--good)"><title>Entradas ${money(m.income)}</title></rect>`;
+    g += `<rect x="${x + 1}" y="${height - ho}" width="${bw}" height="${ho}" rx="3" fill="${m.out > m.income ? 'var(--bad)' : 'var(--out)'}"><title>Saídas ${money(m.out)}</title></rect>`;
   });
-  return `<svg class="bars" viewBox="0 0 ${w} ${height}" preserveAspectRatio="none" role="img" aria-label="Entradas e saídas dos últimos meses">
-    <line x1="0" x2="${w}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>${g}</svg>`;
+  const labels = months.map((m) => `<span class="${m.current ? 'cur' : ''}">${monthShort(m.ym)}</span>`).join('');
+  return `<div class="bars-wrap"><svg class="bars" viewBox="0 0 ${w} ${height}" preserveAspectRatio="none" role="img" aria-label="Entradas e saídas dos últimos meses">
+    ${g}<line x1="0" x2="${w}" y1="${height - 0.5}" y2="${height - 0.5}" stroke="var(--line)"/></svg><div class="bars-axis">${labels}</div></div>`;
 }

@@ -3,7 +3,7 @@ import { invalidate } from './data.js';
 import {
   CATEGORIES, catById, METHODS, parseMoney, money, round2, ymOf, addMonths, todayStr, monthName, dayMonth, daysBetween,
   invoice, invoiceKey, invoiceDates, currentKey, cardUsage, incomesIn, expensesIn, monthSummary, upcoming, alerts, splitInstallments,
-  installmentPlans, capFirst, monthYearShort,
+  installmentPlans, capFirst, monthYearShort, financialProfile, PROFILE_LEVELS, levelOf, monthShort,
 } from './data.js';
 import { donut, bars } from './charts.js';
 
@@ -49,7 +49,7 @@ function go(v) {
 function render() {
   today = todayStr();
   $$('.tabbar [data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
-  const html = { inicio: viewHome, gastos: viewExpenses, cartoes: viewCards, rendas: viewIncomes, ajustes: viewSettings }[view]();
+  const html = { inicio: viewHome, gastos: viewExpenses, cartoes: viewCards, rendas: viewIncomes, fixas: viewFixed, perfil: viewProfile, ajustes: viewSettings }[view]();
   $('#view').innerHTML = html;
 }
 
@@ -65,7 +65,7 @@ function viewHome() {
   const al = alerts(state, today);
   const top = `<div class="top">${monthNav()}<div class="top-actions">
     <button class="icon-btn" data-act="alerts" aria-label="Avisos">${icon('bell')}${al.length ? `<span class="dot">${al.length}</span>` : ''}</button>
-    <button class="icon-btn" data-view="ajustes" aria-label="Ajustes">${icon('gear')}</button></div></div>`;
+    ${profileButton()}</div></div>`;
 
   if (!state.incomes.length && !state.cards.length && !state.expenses.length) {
     return top + `<div class="card empty"><div class="emoji">👋</div><h1>Bem-vindo ao Meu Bolso</h1>
@@ -197,6 +197,80 @@ function viewExpenses() {
   }
   return html + `</div><p class="muted small" style="margin-top:10px">Compras no cartão aparecem aqui pela data da compra. No Início, elas contam no mês em que a fatura vence.</p>`;
 }
+// ---------- Perfil ----------
+function profileButton() {
+  const p = financialProfile(state, today);
+  return `<button class="profile-btn" data-view="perfil" aria-label="Seu perfil financeiro"${p ? ` style="--c:${p.level.color}"` : ''}>
+    <span>${p ? p.level.emoji : '👤'}</span></button>`;
+}
+function viewProfile() {
+  const p = financialProfile(state, today);
+  let html = `<div class="top"><button class="icon-btn" data-view="inicio" aria-label="Voltar">${icon('left')}</button><h1 style="flex:1">Seu perfil</h1></div>`;
+  if (!p) return html + `<div class="card empty"><div class="emoji">👤</div><p>Cadastre suas rendas e lance alguns gastos. O app vai dizer em que perfil você está, de "Mestre das finanças" até "No fundo do poço", e atualiza sozinho a cada lançamento.</p><button class="btn primary" data-act="add-menu">Começar</button></div>`;
+  const L = p.level;
+  html += `<div class="card profile-hero" style="--c:${L.color}">
+    <div class="profile-emoji">${L.emoji}</div>
+    <div class="profile-name">${L.name}</div>
+    <p class="muted">${L.text}</p>
+    <div class="profile-score"><b>${p.score}</b><span>/100</span></div>
+    <div class="meter"><i style="width:${p.score}%;background:${L.color}"></i></div>
+    <span class="muted small">${p.next ? `Faltam ${p.toNext} ${p.toNext === 1 ? 'ponto' : 'pontos'} para "${p.next.name}" ${p.next.emoji}` : 'Você está no topo. Agora é manter! 🎉'}</span>
+  </div>`;
+  html += `<h2>O que pesou na nota</h2><div class="card list">` + p.factors.map((f) => `<div class="item" style="cursor:default">
+    <span class="ic ${f.good ? 'good' : 'bad'}">${f.good ? '✓' : '!'}</span>
+    <div class="mid"><b>${esc(f.text)}</b><span>${esc(f.detail)}</span></div>
+    ${f.points ? `<div class="val ${f.points > 0 ? 'good' : 'bad'}">${f.points > 0 ? '+' : ''}${f.points}</div>` : ''}</div>`).join('') + `</div>`;
+  html += `<h2>Evolução</h2><div class="card"><div class="evo">` + p.history.map((h) => {
+    const lv = h.score === null ? null : levelOf(h.score);
+    return `<div class="evo-col ${h.current ? 'cur' : ''}"><div class="evo-bar"><i style="height:${h.score ?? 0}%;background:${lv ? lv.color : 'var(--line)'}"></i></div>
+      <span class="evo-emoji">${lv ? lv.emoji : '·'}</span><span class="evo-m">${monthShort(h.ym)}</span></div>`;
+  }).join('') + `</div><p class="muted small" style="margin-top:8px">Nota de cada mês pelo quanto sobrou do que entrou.</p></div>`;
+  html += `<h2>Os níveis</h2><div class="card list">` + PROFILE_LEVELS.map((l) => `<div class="item level ${l === L ? 'on' : ''}" style="cursor:default;--c:${l.color}">
+    <span class="ic">${l.emoji}</span><div class="mid"><b>${l.name}</b><span>${l.text}</span></div><div class="val muted small">${l.min}+</div></div>`).join('') + `</div>`;
+  return html + `<p class="muted small" style="margin-top:10px">A nota muda sozinha a cada gasto, renda ou fatura paga. A base é quanto sobra do que você ganha (este mês e os dois anteriores). Perdem pontos: fatura atrasada, limite do cartão quase no fim e muita renda presa em parcelas ou contas fixas.</p>`;
+}
+
+// ---------- Despesas fixas ----------
+function viewFixed() {
+  const cur = ymOf(today);
+  let html = `<div class="top"><h1>Despesas fixas</h1><button class="btn small primary" data-act="new-fixed">+ Fixa</button></div>`;
+  const all = state.expenses.filter((e) => e.recurring);
+  if (!all.length) return html + `<div class="card empty"><div class="emoji">🔁</div><p>Contas que se repetem todo mês: aluguel, condomínio, internet, luz, escola, academia, assinaturas. Cadastre uma vez e o app conta em todos os meses.</p><button class="btn primary" data-act="new-fixed">Adicionar despesa fixa</button></div>`;
+  const active = all.filter((e) => (!e.endYm || e.endYm >= cur) && ymOf(e.date) <= cur).sort((a, b) => +a.date.slice(8) - +b.date.slice(8));
+  const future = all.filter((e) => ymOf(e.date) > cur);
+  const ended = all.filter((e) => e.endYm && e.endYm < cur);
+  const day = +today.slice(8);
+  const total = round2(active.reduce((s, e) => s + e.amount, 0));
+  const passed = round2(active.filter((e) => +e.date.slice(8) <= day).reduce((s, e) => s + e.amount, 0));
+  html += `<div class="card"><span class="muted small">Total fixo por mês</span><div style="font-size:clamp(22px,7vw,26px);font-weight:750">${money(total)}</div>
+    <span class="muted small">${active.length} ${active.length === 1 ? 'conta' : 'contas'} · já ${passed === total ? 'venceu tudo' : `venceram ${money(passed)}, faltam ${money(round2(total - passed))}`} neste mês</span>
+    ${total ? `<div class="meter thin"><i style="width:${Math.round((passed / total) * 100)}%;background:var(--accent)"></i></div>` : ''}</div>`;
+  const row = (e, note) => {
+    const c = catById(e.category);
+    const card = state.cards.find((k) => k.id === e.cardId);
+    const how = e.method === 'cartao' ? (card ? card.name : 'Cartão removido') : METHODS[e.method];
+    const d = +e.date.slice(8);
+    const status = note ?? (d <= day ? 'já venceu este mês' : `vence em ${d - day} ${d - day === 1 ? 'dia' : 'dias'}`);
+    return `<button class="item" data-act="edit-expense" data-id="${e.id}" ${e.endYm && e.endYm < cur ? 'style="opacity:.5"' : ''}>
+      <span class="ic" style="background:${c.color}22">${c.icon}</span>
+      <div class="mid"><b>${esc(e.desc || c.name)}</b><span>dia ${d} · ${esc(how)} · ${status}</span></div>
+      <div class="val">${money(e.amount)}</div></button>`;
+  };
+  if (active.length) html += `<h2>Todo mês</h2><div class="card list">${active.map((e) => row(e)).join('')}</div>`;
+  if (future.length) html += `<h2>Começam depois</h2><div class="card list">${future.map((e) => row(e, `começa em ${monthYearShort(ymOf(e.date))}`)).join('')}</div>`;
+  if (ended.length) html += `<h2>Encerradas</h2><div class="card list">${ended.map((e) => row(e, `até ${monthYearShort(e.endYm)}`)).join('')}</div>`;
+  return html + `<p class="muted small" style="margin-top:10px">Toque numa conta para mudar o valor ou usar "Parar de repetir" quando cancelar.</p>`;
+}
+
+function addMenu() {
+  const opt = (act, ic, title, sub, cls = '') => `<button type="button" class="item" data-act="${act}"><span class="ic ${cls}">${ic}</span><div class="mid"><b>${title}</b><span>${sub}</span></div></button>`;
+  openSheet('Adicionar', `<div class="list">
+    ${opt('new-expense', icon('out'), 'Gasto', 'Compra, Pix, débito, boleto, parcelado', 'bad')}
+    ${opt('new-income', icon('in'), 'Renda', 'Salário, honorários, freela, ganho avulso', 'good')}
+    ${opt('new-fixed', icon('repeat'), 'Despesa fixa', 'Conta que se repete todo mês')}
+  </div>`, null);
+}
+
 function expenseItem(x) {
   const e = x.expense;
   const c = catById(e.category);
@@ -237,22 +311,30 @@ function viewCards() {
   return html + `<p class="muted small">Toque em um cartão para ver as compras de cada fatura e marcar como paga.</p>`;
 }
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
+const monthsBetween = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5, 7) - +a.slice(5, 7));
 
 // ---------- Rendas ----------
 function viewIncomes() {
   let html = `<div class="top"><h1>Rendas</h1><button class="btn small primary" data-act="new-income">+ Renda</button></div>`;
   if (!state.incomes.length) return html + `<div class="card empty"><div class="emoji">💰</div><p>Cadastre o que você recebe: salário, vale, aluguel, bicos. Pode ter mais de uma renda e mais de uma data por mês.</p><button class="btn primary" data-act="new-income">Adicionar renda</button></div>`;
-  const monthly = round2(state.incomes.filter((r) => r.recurring && (!r.endYm || r.endYm >= ymOf(today))).reduce((s, r) => s + r.amount, 0));
+  const monthly = round2(state.incomes.filter((r) => r.recurring && (!r.endYm || r.endYm >= ymOf(today)) && (!r.startYm || r.startYm <= ymOf(today))).reduce((s, r) => s + r.amount, 0));
   const thisMonth = incomesIn(state, ymOf(today));
-  html += `<div class="card"><span class="muted small">Renda fixa por mês</span><div style="font-size:26px;font-weight:750" class="good">${money(monthly)}</div>
+  html += `<div class="card"><span class="muted small">Renda por mês hoje</span><div style="font-size:26px;font-weight:750" class="good">${money(monthly)}</div>
     <span class="muted small">Neste mês entram ${money(thisMonth.reduce((s, i) => s + i.amount, 0))} no total</span></div>`;
   html += `<h2>Suas rendas</h2><div class="card list">`;
   for (const r of state.incomes) {
     const ended = r.endYm && r.endYm < ymOf(today);
-    const when = r.recurring ? `todo mês, dia ${(r.days || [r.day]).join(' e ')}${r.days?.length > 1 ? (r.split ? ' (dividido)' : ' (cada dia)') : ''}` : `uma vez, ${dayMonth(r.date)}/${r.date.slice(0, 4)}`;
+    let tempInfo = '';
+    if (r.months) {
+      const cur = ymOf(today);
+      if (cur < r.startYm) tempInfo = ` · por ${r.months} meses, começa em ${monthYearShort(r.startYm)}`;
+      else if (ended) tempInfo = ` · ${r.months} meses (${monthYearShort(r.startYm)} a ${monthYearShort(r.endYm)})`;
+      else tempInfo = ` · mês ${monthsBetween(r.startYm, cur) + 1} de ${r.months}, termina em ${monthYearShort(r.endYm)}`;
+    }
+    const when = r.recurring ? `${r.months ? 'por um tempo' : 'todo mês'}, dia ${(r.days || [r.day]).join(' e ')}${r.days?.length > 1 ? (r.split ? ' (dividido)' : ' (cada dia)') : ''}` : `uma vez, ${dayMonth(r.date)}/${r.date.slice(0, 4)}`;
     html += `<button class="item" data-act="edit-income" data-id="${r.id}" ${ended ? 'style="opacity:.5"' : ''}>
       <span class="ic good">${icon(r.recurring ? 'repeat' : 'in')}</span>
-      <div class="mid"><b>${esc(r.name)}</b><span>${when}${ended ? ' · encerrada' : ''}</span></div>
+      <div class="mid"><b>${esc(r.name)}</b><span>${when}${tempInfo}${ended ? ' · encerrada' : ''}</span></div>
       <div class="val good">${money(r.amount)}</div></button>`;
   }
   html += `</div>`;
@@ -296,7 +378,7 @@ function openSheet(title, body, submit, { submitLabel = 'Salvar', extra = '' } =
     ${body}<div class="err" id="f-err"></div>
     ${submit ? `<button class="btn primary block" type="submit">${submitLabel}</button>` : ''}${extra}`;
   onSubmit = submit;
-  sheet.showModal();
+  if (!sheet.open) sheet.showModal();
   const first = form.querySelector('[autofocus]');
   if (first && matchMedia('(pointer:fine)').matches) first.focus();
 }
@@ -323,9 +405,9 @@ form.addEventListener('click', (e) => {
 });
 
 // ---- gasto ----
-function expenseForm(e) {
+function expenseForm(e, preset = {}) {
   const isNew = !e;
-  e ||= { amount: '', desc: '', date: today, method: state.cards.length ? 'cartao' : 'pix', cardId: state.cards[0]?.id || '', installments: 1, startAt: 1, category: 'mercado', recurring: false };
+  e ||= { amount: '', desc: '', date: today, method: state.cards.length ? 'cartao' : 'pix', cardId: state.cards[0]?.id || '', installments: 1, startAt: 1, category: 'mercado', recurring: false, ...preset };
   const methods = Object.entries(METHODS).map(([k, v]) => [k, k === 'cartao' ? 'Cartão' : v]);
   const n0 = e.installments || 1;
   const body = `
@@ -358,7 +440,7 @@ function expenseForm(e) {
     const total = n > 1 && f.amountMode.value === 'parcela' ? round2(typed * n) : typed;
     return { recurring, n, ongoing, startAt, typed, total, method: f.method.value, card: state.cards.find((c) => c.id === f.cardId?.value), date: f.date.value };
   };
-  openSheet(isNew ? 'Novo gasto' : 'Editar gasto', body, (fd) => {
+  openSheet(isNew ? (preset.recurring ? 'Nova despesa fixa' : 'Novo gasto') : (e.recurring ? 'Editar despesa fixa' : 'Editar gasto'), body, (fd) => {
     const r = read();
     if (!(r.typed > 0)) return 'Digite o valor do gasto.';
     const cardId = r.method === 'cartao' ? fd.get('cardId') : '';
@@ -367,7 +449,7 @@ function expenseForm(e) {
     if (isNew) state.expenses.push({ id: uid(), created: Date.now(), ...data });
     else Object.assign(state.expenses.find((x) => x.id === e.id), data);
     persist();
-    toast(isNew ? 'Gasto lançado' : 'Gasto atualizado');
+    toast(isNew ? (r.recurring ? 'Despesa fixa salva' : 'Gasto lançado') : 'Gasto atualizado');
   }, { extra });
   let lastN = 0;
   const sync = () => {
@@ -415,41 +497,61 @@ function incomeForm(r) {
   const isNew = !r;
   r ||= { name: '', amount: '', recurring: true, days: [5], split: false, date: today };
   const days = r.days || [r.day || 5];
+  const kind = !r.recurring ? 'unica' : r.months ? 'temp' : 'mensal';
+  const firstYm = r.startYm || ymOf(today);
   const body = `
     <div class="field">Nome<input name="name" maxlength="40" placeholder="Ex.: Salário, Vale, Freela" value="${esc(r.name)}" autofocus></div>
     <div class="field">Valor<input name="amount" inputmode="decimal" placeholder="R$ 0,00" value="${r.amount === '' ? '' : String(r.amount).replace('.', ',')}"></div>
-    <div class="field">Recebe${chipGroup('kind', [['mensal', 'Todo mês'], ['unica', 'Uma vez']], r.recurring ? 'mensal' : 'unica')}</div>
+    <div class="field">Recebe${chipGroup('kind', [['mensal', 'Todo mês'], ['temp', 'Por um tempo'], ['unica', 'Uma vez']], kind)}</div>
+    <div id="inc-temp" class="inline">
+      <div class="field">Primeiro mês<input type="month" name="startYm" value="${firstYm}"></div>
+      <div class="field">Por quantos meses<input name="months" inputmode="numeric" placeholder="Ex.: 4" value="${r.months || ''}"></div>
+    </div>
     <div id="inc-month">
       <div class="field">Dia(s) do mês em que recebe<input name="days" inputmode="numeric" placeholder="Ex.: 5 ou 5 e 20" value="${days.join(' e ')}"></div>
       <label class="check" id="split-row"><input type="checkbox" name="split" ${r.split ? 'checked' : ''}> O valor é dividido entre os dias (ex.: metade no dia 5, metade no dia 20)</label>
     </div>
     <div id="inc-once"><div class="field">Data<input type="date" name="date" value="${r.date || today}"></div></div>
     <p class="hint" id="inc-hint"></p>`;
-  const extra = isNew ? '' : `<div class="btn-row">${r.recurring && !r.endYm ? `<button type="button" class="btn" data-act="stop-income" data-id="${r.id}">Parei de receber</button>` : ''}<button type="button" class="btn danger" data-act="del-income" data-id="${r.id}">Apagar</button></div>`;
+  const extra = isNew ? '' : `<div class="btn-row">${r.recurring && (!r.endYm || (r.months && r.endYm >= ymOf(today))) ? `<button type="button" class="btn" data-act="stop-income" data-id="${r.id}">Parei de receber</button>` : ''}<button type="button" class="btn danger" data-act="del-income" data-id="${r.id}">Apagar</button></div>`;
   openSheet(isNew ? 'Nova renda' : 'Editar renda', body, (fd) => {
     const name = fd.get('name').trim();
     if (!name) return 'Dê um nome para a renda.';
     const amount = parseMoney(fd.get('amount'));
     if (!(amount > 0)) return 'Digite o valor.';
-    const recurring = fd.get('kind') === 'mensal';
+    const kindV = fd.get('kind');
+    const recurring = kindV !== 'unica';
+    const months = kindV === 'temp' ? parseInt(fd.get('months'), 10) : 0;
+    if (kindV === 'temp' && !(months >= 1 && months <= 120)) return 'Diga por quantos meses vai receber (1 a 120).';
+    const startYm = kindV === 'temp' ? (fd.get('startYm') || ymOf(today)) : undefined;
     const ds = [...new Set((fd.get('days').match(/\d+/g) || []).map(Number))].filter((d) => d >= 1 && d <= 31).sort((a, b) => a - b);
     if (recurring && !ds.length) return 'Diga o dia do mês em que recebe (1 a 31).';
     const data = recurring
-      ? { name, amount, recurring, days: ds, split: fd.get('split') === 'on', date: undefined }
+      ? { name, amount, recurring, days: ds, split: fd.get('split') === 'on', date: undefined,
+          ...(kindV === 'temp' ? { months, startYm, endYm: addMonths(startYm, months - 1) } : r.months ? { months: undefined, endYm: undefined, startYm: ymOf(today) } : {}) }
       : { name, amount, recurring, date: fd.get('date') || today, days: undefined };
-    if (isNew) state.incomes.push({ id: uid(), startYm: ymOf(today), ...data });
+    if (isNew) state.incomes.push({ id: uid(), startYm: ymOf(today), ...data, ...(kindV === 'temp' ? { startYm } : {}) });
     else Object.assign(state.incomes.find((x) => x.id === r.id), data);
     persist();
     toast(isNew ? 'Renda cadastrada' : 'Renda atualizada');
   }, { extra });
   const sync = () => {
-    const monthly = form.elements.kind.value === 'mensal';
+    const k = form.elements.kind.value;
+    const monthly = k !== 'unica';
     $('#inc-month').hidden = !monthly;
     $('#inc-once').hidden = monthly;
+    $('#inc-temp').hidden = k !== 'temp';
     const ds = (form.elements.days.value.match(/\d+/g) || []).length;
     $('#split-row').hidden = ds < 2;
     const amount = parseMoney(form.elements.amount.value);
-    $('#inc-hint').textContent = monthly && ds > 1 && amount > 0 ? (form.elements.split.checked ? `Entra ${money(amount / ds)} em cada dia.` : `Entra ${money(amount)} em cada dia (${money(amount * ds)} no mês).`) : '';
+    let hint = monthly && ds > 1 && amount > 0 ? (form.elements.split.checked ? `Entra ${money(amount / ds)} em cada dia.` : `Entra ${money(amount)} em cada dia (${money(amount * ds)} no mês).`) : '';
+    const n = parseInt(form.elements.months.value, 10);
+    const st = form.elements.startYm.value;
+    if (k === 'temp' && n >= 1 && st) {
+      const perMonth = ds > 1 && !form.elements.split.checked ? amount * ds : amount;
+      hint += `${hint ? ' ' : ''}Recebe por ${n} ${n === 1 ? 'mês' : 'meses'}: de ${monthYearShort(st)} a ${monthYearShort(addMonths(st, n - 1))}${amount > 0 ? `, ${money(perMonth * n)} no total` : ''}. Depois disso o app para de contar sozinho.`;
+    }
+    $('#inc-hint').textContent = hint;
   };
   form.oninput = sync;
   sync();
@@ -530,9 +632,11 @@ document.addEventListener('click', (e) => {
     case 'month': ym = addMonths(ym, +el.dataset.d); render(); break;
     case 'filter': filter = el.dataset.f; render(); break;
     case 'close': closeSheet(); break;
-    case 'new-expense': expenseForm(); break;
+    case 'new-expense': closeSheet(); expenseForm(); break;
+    case 'new-fixed': closeSheet(); expenseForm(null, { recurring: true, method: 'pix', category: 'casa' }); break;
+    case 'add-menu': addMenu(); break;
     case 'edit-expense': expenseForm(state.expenses.find((x) => x.id === id)); break;
-    case 'new-income': incomeForm(); break;
+    case 'new-income': closeSheet(); incomeForm(); break;
     case 'edit-income': incomeForm(state.incomes.find((x) => x.id === id)); break;
     case 'new-card': {
       const wasExpense = sheet.open && !!form.elements.method;

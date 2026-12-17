@@ -302,3 +302,92 @@ export function alerts(state, today = todayStr()) {
   else if (s.income > 0 && s.out > s.income * 0.9) out.push({ level: 'warn', text: `Você já comprometeu ${Math.round((s.out / s.income) * 100)}% da renda deste mês.` });
   return out;
 }
+
+// ---------- perfil financeiro ----------
+// Nota de 0 a 100 que muda sozinha com os lançamentos.
+export const PROFILE_LEVELS = [
+  { min: 85, id: 'mestre', emoji: '🏆', name: 'Mestre das finanças', color: '#34d399', text: 'Sobra dinheiro todo mês e nada atrasado. Seu bolso é exemplo.' },
+  { min: 70, id: 'controlado', emoji: '😎', name: 'Controlado', color: '#6ee7b7', text: 'Gasta menos do que ganha e mantém as contas em dia.' },
+  { min: 55, id: 'equilibrado', emoji: '🙂', name: 'Equilibrado', color: '#a3e635', text: 'As contas fecham, mas sobra pouco para guardar.' },
+  { min: 42, id: 'limite', emoji: '😬', name: 'No limite', color: '#facc15', text: 'Quase tudo que entra já sai. Qualquer imprevisto aperta.' },
+  { min: 28, id: 'apertado', emoji: '😰', name: 'Apertado', color: '#fb923c', text: 'Está saindo mais do que entra. Hora de cortar alguma coisa.' },
+  { min: 14, id: 'vermelho', emoji: '🔥', name: 'No vermelho', color: '#f87171', text: 'Os gastos passaram bem das entradas. Precisa de um plano.' },
+  { min: 0, id: 'poco', emoji: '😵', name: 'No fundo do poço', color: '#ef4444', text: 'Gastando muito mais do que ganha. Bora cavar pra cima!' },
+];
+export const levelOf = (score) => PROFILE_LEVELS.find((l) => score >= l.min);
+const rateScore = (rate) => Math.max(0, Math.min(100, 50 + rate * (50 / 0.3)));
+const monthRate = (m) => (m.income > 0 ? (m.income - m.out) / m.income : m.out > 0 ? -1 : null);
+
+export function financialProfile(state, today = todayStr()) {
+  const cur = ymOf(today);
+  const sinceYm = ymOf(state.since || today);
+  if (!state.incomes.length && !state.expenses.length) return null;
+
+  // 1) quanto sobra: mês atual (metade do peso) + até 2 meses anteriores
+  const months = [];
+  for (let k = 2; k >= 0; k--) {
+    const ym = addMonths(cur, -k);
+    if (ym < sinceYm && k > 0) continue;
+    const m = monthSummary(state, ym, today);
+    const rate = monthRate(m);
+    if (rate !== null) months.push({ ym, rate, income: m.income, out: m.out, current: k === 0 });
+  }
+  if (!months.length) return null;
+  const curM = months.find((m) => m.current);
+  const past = months.filter((m) => !m.current);
+  const rate = curM && past.length ? curM.rate * 0.5 + (past.reduce((s, m) => s + m.rate, 0) / past.length) * 0.5
+    : (curM || past[past.length - 1]).rate;
+  const base = rateScore(rate);
+  const factors = [];
+  const pct = (v) => `${Math.round(v * 100)}%`;
+  factors.push(rate >= 0
+    ? { good: rate >= 0.1, text: `Sobra ${pct(rate)} do que entra`, detail: past.length ? 'média deste mês com os anteriores' : 'neste mês', points: Math.round(base - 50) }
+    : { good: false, text: `Sai ${pct(-rate)} a mais do que entra`, detail: past.length ? 'média deste mês com os anteriores' : 'neste mês', points: Math.round(base - 50) });
+
+  let score = base;
+  const penal = (pts, text, detail) => { score -= pts; factors.push({ good: false, text, detail, points: -pts }); };
+
+  // 2) faturas atrasadas
+  let late = 0;
+  for (const c of state.cards) for (const k of [addMonths(cur, -1), cur]) {
+    const inv = invoice(state, c, k, today);
+    if (inv.status === 'atrasada') late++;
+  }
+  if (late) penal(Math.min(30, late * 15), late === 1 ? 'Uma fatura atrasada' : `${late} faturas atrasadas`, 'juros do cartão são os mais caros');
+
+  // 3) limite dos cartões
+  const uses = state.cards.map((c) => cardUsage(state, c, today).pct);
+  const maxUse = uses.length ? Math.max(...uses) : 0;
+  if (maxUse > 1) penal(20, 'Limite estourado', `um cartão está em ${pct(maxUse)} do limite`);
+  else if (maxUse >= 0.8) penal(10, 'Limite quase no fim', `um cartão está em ${pct(maxUse)} do limite`);
+  else if (uses.length) factors.push({ good: true, text: 'Limite sob controle', detail: `o cartão mais usado está em ${pct(maxUse)}`, points: 0 });
+
+  // 4) renda presa em parcelas e contas fixas
+  const income = monthSummary(state, cur, today).income;
+  if (income > 0) {
+    const plans = installmentPlans(state, today).filter((p) => !p.finished);
+    const inst = plans.reduce((s, p) => s + p.perMonth, 0) / income;
+    if (inst > 0.4) penal(15, `Parcelas comem ${pct(inst)} da renda`, 'muita coisa parcelada ao mesmo tempo');
+    else if (inst > 0.25) penal(8, `Parcelas comem ${pct(inst)} da renda`, 'evite novos parcelamentos');
+    else if (plans.length) factors.push({ good: true, text: `Parcelas usam ${pct(inst)} da renda`, detail: 'dentro do saudável', points: 0 });
+    const fixed = state.expenses.filter((e) => e.recurring && ymOf(e.date) <= cur && (!e.endYm || e.endYm >= cur)).reduce((s, e) => s + e.amount, 0) / income;
+    if (fixed > 0.6) penal(10, `Contas fixas levam ${pct(fixed)} da renda`, 'sobra pouco espaço para o resto');
+    else if (fixed > 0) factors.push({ good: true, text: `Contas fixas levam ${pct(fixed)} da renda`, detail: 'dentro do saudável', points: 0 });
+  }
+
+  if (late) score = Math.min(score, 84); // com atraso não chega a Mestre
+  if (maxUse > 1) score = Math.min(score, 69); // limite estourado não passa de Equilibrado
+  score = Math.round(Math.max(0, Math.min(100, score)));
+  const level = levelOf(score);
+  const idx = PROFILE_LEVELS.indexOf(level);
+  const next = idx > 0 ? PROFILE_LEVELS[idx - 1] : null;
+
+  // evolução: nota de cada um dos últimos 6 meses só pelo quanto sobrou
+  const history = [];
+  for (let k = 5; k >= 0; k--) {
+    const ym = addMonths(cur, -k);
+    const r = monthRate(monthSummary(state, ym, today));
+    history.push({ ym, score: r === null ? null : Math.round(rateScore(r)), current: k === 0 });
+  }
+  return { score, level, next, toNext: next ? next.min - score : 0, factors, history, rate };
+}
