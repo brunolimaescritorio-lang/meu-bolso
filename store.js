@@ -4,7 +4,7 @@ import { todayStr } from './data.js';
 const KEY = 'meubolso.v1';
 
 export function fresh() {
-  return { v: 1, since: todayStr(), incomes: [], cards: [], expenses: [], paid: {}, settings: { notify: false, lastNotified: '', theme: 'dark' } };
+  return { v: 1, since: todayStr(), incomes: [], cards: [], expenses: [], goals: [], paid: {}, settings: { notify: false, lastNotified: '', theme: 'dark' } };
 }
 
 export function load() {

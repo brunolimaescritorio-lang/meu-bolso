@@ -4,6 +4,7 @@ import {
   CATEGORIES, catById, METHODS, parseMoney, money, round2, ymOf, addMonths, todayStr, monthName, dayMonth, daysBetween,
   invoice, invoiceKey, invoiceDates, currentKey, cardUsage, incomesIn, expensesIn, monthSummary, upcoming, alerts, splitInstallments,
   installmentPlans, capFirst, monthYearShort, dateIn, financialProfile, PROFILE_LEVELS, levelOf, monthShort,
+  payKey, isPaidDirect, installmentsOf, masterPlan, savingTips, savingCapacity, goalPlan, MASTER_RATE,
 } from './data.js';
 import { donut, bars } from './charts.js';
 
@@ -127,7 +128,7 @@ function viewHome() {
       <div class="stat"><span class="lab">${icon('in')} Entradas</span><b>${money(s.income)}</b></div>
       <div class="stat"><span class="lab">${icon('out')} Saídas</span><b>${money(s.out)}</b></div>
     </div>
-    ${s.pendingFixed > 0 ? `<button class="pending-line" data-view="fixas"><span>${icon('repeat')} Fixas a pagar</span><b>${money(s.pendingFixed)}</b></button>` : ''}
+    ${s.pending > 0 ? `<button class="pending-line" data-view="${s.pending === s.pendingFixed ? 'fixas' : 'gastos'}"><span>${icon('repeat')} ${s.pending === s.pendingFixed ? 'Fixas a pagar' : 'A pagar no mês'}</span><b>${money(s.pending)}</b></button>` : ''}
     <div class="methods">
       ${s.byMethod.pix ? `<span>Pix <b>${money(s.byMethod.pix)}</b></span>` : ''}
       ${s.byMethod.debito ? `<span>Débito <b>${money(s.byMethod.debito)}</b></span>` : ''}
@@ -204,8 +205,8 @@ function planHtml(p) {
 }
 
 function alertHtml(a) {
-  const act = !a.action ? '' : a.action.fixed
-    ? `<button class="btn small" data-act="fix-pay" data-id="${a.action.fixed}">Paguei</button>`
+  const act = !a.action ? '' : a.action.pay
+    ? `<button class="btn small" data-act="pay-item" data-key="${esc(a.action.pay)}" data-paid="0">Paguei</button>`
     : `<button class="btn small" data-act="pay" data-card="${a.action.card}" data-key="${a.action.key}">Paguei</button>`;
   return `<div class="alert ${a.level}">${icon('bell')}<span>${esc(a.text)}</span>${act}</div>`;
 }
@@ -232,9 +233,11 @@ function viewExpenses() {
   else if (filter === 'credito') list = list.filter((x) => x.expense.method === 'cartao');
   else if (filter !== 'todos') list = list.filter((x) => x.expense.method === filter);
   const total = round2(list.reduce((s, x) => s + x.amount, 0));
+  const unpaid = round2(list.reduce((s, x) => s + x.amount - itemPaid(x).paidAmount, 0));
   let html = `<div class="top">${monthNav()}</div>
     <div class="chips">${chips.map(([id, n]) => `<button class="chip ${filter === id ? 'on' : ''}" data-act="filter" data-f="${esc(id)}">${esc(n)}</button>`).join('')}</div>
-    <div class="total-line"><span class="muted">${list.length} ${list.length === 1 ? 'gasto' : 'gastos'} em compras do mês</span><b>${money(total)}</b></div>`;
+    <div class="total-line"><span class="muted">${list.length} ${list.length === 1 ? 'gasto' : 'gastos'} em compras do mês</span><b>${money(total)}</b></div>
+    ${unpaid > 0 ? `<div class="fx-sum" style="margin:0 2px 6px"><span class="good">Pago ${money(round2(total - unpaid))}</span><span class="warn">A pagar ${money(unpaid)}</span></div>` : ''}`;
   if (!list.length) return html + `<div class="card empty"><div class="emoji">🧾</div><p>Nenhum gasto neste mês${filter !== 'todos' ? ' com esse filtro' : ''}.</p><button class="btn primary" data-act="new-expense">Lançar gasto</button></div>`;
   let lastDay = '';
   html += `<div class="card list" style="padding-top:2px">`;
@@ -242,7 +245,7 @@ function viewExpenses() {
     if (x.date !== lastDay) { html += `<div class="day">${dayLabelCap(x.date)}</div>`; lastDay = x.date; }
     html += expenseItem(x);
   }
-  return html + `</div><p class="muted small" style="margin-top:10px">Compras no cartão aparecem aqui pela data da compra. No Início, elas contam no mês em que a fatura vence.</p>`;
+  return html + `</div><p class="muted small" style="margin-top:10px">Toque no círculo para marcar como pago. Compras no cartão aparecem pela data da compra; o círculo delas marca a fatura inteira em que a compra caiu.</p>`;
 }
 // ---------- Perfil ----------
 function profileButton() {
@@ -250,9 +253,16 @@ function profileButton() {
   return `<button class="profile-btn" data-view="perfil" aria-label="Seu perfil financeiro"${p ? ` style="--c:${p.level.color}"` : ''}>
     <span>${p ? p.level.emoji : '👤'}</span></button>`;
 }
+let profTab = 'nota';
 function viewProfile() {
   const p = financialProfile(state, today);
   let html = `<div class="top"><button class="icon-btn" data-view="inicio" aria-label="Voltar">${icon('left')}</button><h1 style="flex:1">Seu perfil</h1></div>`;
+  if (p) {
+    const tabs = [['nota', 'Nota'], ['plano', 'Plano Mestre'], ['metas', 'Metas']];
+    html += `<div class="chips seg" role="tablist">${tabs.map(([id, n]) => `<button class="chip ${profTab === id ? 'on' : ''}" role="tab" aria-selected="${profTab === id}" data-act="ptab" data-t="${id}">${n}</button>`).join('')}</div>`;
+    if (profTab === 'plano') return html + viewPlan();
+    if (profTab === 'metas') return html + viewGoals();
+  }
   if (!p) return html + `<div class="card empty"><div class="emoji">👤</div><p>Cadastre suas rendas e lance alguns gastos. O app vai dizer em que perfil você está, de "Mestre das finanças" até "No fundo do poço", e atualiza sozinho a cada lançamento.</p><button class="btn primary" data-act="add-menu">Começar</button></div>`;
   const L = p.level;
   html += `<div class="card profile-hero" style="--c:${L.color}">
@@ -275,6 +285,137 @@ function viewProfile() {
   html += `<h2>Os níveis</h2><div class="card list">` + PROFILE_LEVELS.map((l) => `<div class="item level ${l === L ? 'on' : ''}" style="cursor:default;--c:${l.color}">
     <span class="ic">${l.emoji}</span><div class="mid"><b>${l.name}</b><span>${l.text}</span></div><div class="val muted small">${l.min}+</div></div>`).join('') + `</div>`;
   return html + `<p class="muted small" style="margin-top:10px">A nota muda sozinha a cada gasto, renda ou fatura paga. A base é quanto sobra do que você ganha (este mês e os dois anteriores). Perdem pontos: fatura atrasada, limite do cartão quase no fim e muita renda presa em parcelas ou contas fixas.</p>`;
+}
+
+// ---------- Plano para Mestre ----------
+function viewPlan() {
+  const pl = masterPlan(state, today);
+  const master = PROFILE_LEVELS[0];
+  let html = '';
+  if (pl.income <= 0) return `<div class="card empty"><div class="emoji">🧭</div><p>Cadastre suas rendas para o app montar o plano.</p><button class="btn primary" data-act="new-income">Adicionar renda</button></div>`;
+  const fill = pl.target > 0 ? Math.max(0, Math.min(1, pl.now / pl.target)) : 0;
+  const when = pl.monthsToMaster === null ? '' : pl.monthsToMaster === 0 ? 'já neste mês' : pl.monthsToMaster === 1 ? 'no mês que vem' : `em ${pl.monthsToMaster} meses (${monthYearShort(addMonths(ymOf(today), pl.monthsToMaster))})`;
+  html += `<div class="card plan-hero" style="--c:${master.color}">
+    <div class="row"><span class="muted small">${pl.isMaster ? 'Você já é' : 'Rumo a'}</span><span class="muted small">nota ${pl.score}/100</span></div>
+    <div class="plan-title">${master.emoji} ${master.name}</div>
+    <div class="grid2" style="margin-top:12px">
+      <div class="stat"><span class="lab">Guardar por mês</span><b>${money(pl.target)}</b></div>
+      <div class="stat"><span class="lab">Sobra este mês</span><b class="${pl.now >= pl.target ? 'good' : pl.now < 0 ? 'bad' : ''}">${money(pl.now)}</b></div>
+    </div>
+    <div class="meter" style="margin-top:12px"><i style="width:${Math.round(fill * 100)}%;background:var(--c)"></i></div>
+    <p class="small" style="margin-top:6px">${pl.gap > 0 ? `Faltam <b>${money(pl.gap)}</b> este mês para chegar a ${Math.round(MASTER_RATE * 100)}% do que entra.` : `Este mês você já guarda ${Math.round(MASTER_RATE * 100)}% ou mais do que entra. 👏`}
+    ${when && !pl.isMaster ? ` Guardando ${money(pl.target)} por mês${pl.blockers ? ' e resolvendo os itens abaixo' : ''}, você chega a Mestre <b>${when}</b>.` : ''}</p>
+    <p class="muted small" style="margin-top:4px">A nota olha este mês e os 2 anteriores, por isso leva um tempo para subir. Os cortes abaixo usam a média de ${pl.capacity.months} ${pl.capacity.months === 1 ? 'mês' : 'meses'}.</p></div>`;
+  html += `<h2>Passo a passo</h2><div class="card list">` + pl.steps.map((s) => `<div class="item" style="cursor:default">
+    <span class="ic ${s.done ? 'good' : ''}">${s.done ? '✓' : '○'}</span>
+    <div class="mid"><b>${esc(s.text)}</b><span>${esc(s.detail)}</span></div>
+    ${s.id === 'reserva' && !s.done && !(state.goals || []).some((g) => /reserva|emerg/i.test(g.name)) ? `<button class="btn small" data-act="new-reserve">Criar</button>` : ''}</div>`).join('') + `</div>`;
+  if (pl.cuts.length) {
+    html += `<h2>Onde cortar</h2><div class="card list">` + pl.cuts.map((c) => {
+      const cat = catById(c.cat);
+      return `<div class="item" style="cursor:default"><span class="ic" style="background:${cat.color}22">${cat.icon}</span>
+        <div class="mid"><b>${cat.name}</b><span>de ${money(c.avg)} para ${money(round2(c.avg - c.cut))} por mês</span></div>
+        <div class="val good">−${money(c.cut)}</div></div>`;
+    }).join('') + `</div>`;
+    if (pl.uncovered > 0) html += `<p class="muted small" style="margin-top:8px">Só cortando gastos do dia a dia faltam ${money(pl.uncovered)}. Para fechar a conta: renegociar contas fixas, quitar parcelas ou buscar uma renda extra.</p>`;
+  }
+  html += `<h2>Dicas para poupar</h2><div class="card list">` + savingTips(state, today).map((t) => `<div class="item tip" style="cursor:default">
+    <span class="ic">${t.icon}</span><div class="mid"><b>${esc(t.title)}</b><span>${esc(t.text)}</span></div></div>`).join('') + `</div>`;
+  return html;
+}
+
+// ---------- Metas ----------
+const GOAL_LABEL = { tranquila: ['Tranquila', 'paga'], apertada: ['Apertada', 'fechada'], dificil: ['Difícil', 'atrasada'], vencida: ['Prazo passou', 'atrasada'] };
+function viewGoals() {
+  const goals = state.goals || [];
+  const cap = savingCapacity(state, today);
+  const plans = goals.map((g) => ({ g, p: goalPlan(g, cap.sobra, today) }));
+  const need = round2(plans.filter((x) => !x.p.done && x.p.perMonth).reduce((s, x) => s + x.p.perMonth, 0));
+  let html = `<div class="card">
+    <div class="row"><span class="muted small">Costuma sobrar por mês</span><b class="${cap.sobra < 0 ? 'bad' : 'good'}">${money(cap.sobra)}</b></div>
+    ${need ? `<div class="row" style="margin-top:6px"><span class="muted small">Suas metas com prazo pedem</span><b class="${need > cap.sobra ? 'bad' : ''}">${money(need)}/mês</b></div>` : ''}
+    <p class="muted small" style="margin-top:8px">${cap.sobra <= 0 ? 'Hoje não está sobrando dinheiro. Veja o Plano Mestre para abrir espaço antes de criar metas.' : need > cap.sobra ? 'As metas pedem mais do que sobra. Estique os prazos ou priorize uma de cada vez.' : `Um ritmo realista é guardar até metade do que sobra: ${money(round2(cap.sobra / 2))} por mês.`}</p></div>`;
+  html += `<h2>Suas metas <button class="link" data-act="new-goal">+ Nova meta</button></h2>`;
+  if (!goals.length) {
+    html += `<div class="card empty"><div class="emoji">🎯</div><p>Defina quanto quer juntar e, se quiser, até quando. O app diz quanto guardar por mês e se cabe no seu bolso.</p>
+      <button class="btn primary" data-act="new-goal">Criar meta</button>
+      ${cap.out > 0 ? `<button class="btn" data-act="new-reserve">Reserva de emergência</button>` : ''}</div>`;
+    return html;
+  }
+  for (const { g, p } of plans) {
+    let plan;
+    if (p.done) plan = `<span class="good">Meta batida! 🎉</span>`;
+    else if (g.deadline) {
+      const [lab, cls] = GOAL_LABEL[p.status];
+      plan = p.status === 'vencida' ? `<span class="pill ${cls}">${lab}</span> Faltaram ${money(p.remaining)}. Edite o prazo para refazer o plano.`
+        : `Guarde <b>${money(p.perMonth)}</b> por mês até ${monthYearShort(g.deadline)} <span class="pill ${cls}">${lab}</span>`;
+      if (p.status !== 'tranquila' && p.eta) plan += `<br><span class="muted">No ritmo confortável (${money(p.comfy)}/mês), chega em ${monthYearShort(p.eta)}.</span>`;
+    } else plan = p.eta ? `Guardando <b>${money(p.comfy)}</b> por mês (metade do que sobra), chega em <b>${monthYearShort(p.eta)}</b>.` : 'Sem sobra no mês por enquanto: veja o Plano Mestre.';
+    html += `<div class="card goal" style="margin-bottom:10px">
+      <button class="goal-head" data-act="edit-goal" data-id="${g.id}"><span class="goal-emoji">${esc(g.emoji || '🎯')}</span><span class="mid"><b>${esc(g.name)}</b><span class="muted small">${money(g.saved || 0)} de ${money(g.target)}</span></span><span class="goal-pct">${Math.round(p.pct * 100)}%</span></button>
+      <div class="meter"><i style="width:${Math.round(p.pct * 100)}%;background:${p.done ? 'var(--good)' : 'var(--accent)'}"></i></div>
+      <p class="small" style="margin:6px 0 10px">${plan}</p>
+      ${p.done ? '' : `<button class="btn small primary" data-act="goal-deposit" data-id="${g.id}">+ Guardei</button>`}</div>`;
+  }
+  return html;
+}
+const GOAL_EMOJIS = ['🎯', '🛟', '✈️', '🏠', '🚗', '🎓', '💍', '📱', '🎁', '🏖️'];
+function goalForm(g, preset = {}) {
+  const isNew = !g;
+  g ||= { name: '', target: '', saved: 0, deadline: '', emoji: '🎯', ...preset };
+  const cap = savingCapacity(state, today);
+  const body = `
+    <div class="field">Nome da meta<input name="name" maxlength="40" placeholder="Ex.: Viagem, Reserva, Carro" value="${esc(g.name)}" autofocus></div>
+    <div class="field">Ícone${chipGroup('emoji', GOAL_EMOJIS.map((e) => [e, e]), g.emoji || '🎯')}</div>
+    <div class="field">Quanto quer juntar<input name="target" inputmode="decimal" placeholder="R$ 0,00" value="${g.target === '' ? '' : String(g.target).replace('.', ',')}"></div>
+    <div class="field">Quanto já tem guardado<input name="saved" inputmode="decimal" placeholder="R$ 0,00" value="${g.saved ? String(g.saved).replace('.', ',') : ''}"></div>
+    <div class="field">Até quando (opcional)<input type="month" name="deadline" min="${ymOf(today)}" value="${g.deadline || ''}"></div>
+    <p class="hint" id="goal-hint"></p>`;
+  const extra = isNew ? '' : `<div class="btn-row"><button type="button" class="btn danger" data-act="del-goal" data-id="${g.id}">Apagar meta</button></div>`;
+  openSheet(isNew ? 'Nova meta' : 'Editar meta', body, (fd) => {
+    const name = fd.get('name').trim();
+    if (!name) return 'Dê um nome para a meta.';
+    const target = parseMoney(fd.get('target'));
+    if (!(target > 0)) return 'Digite quanto quer juntar.';
+    const saved = fd.get('saved') ? parseMoney(fd.get('saved')) : 0;
+    if (!(saved >= 0)) return 'O valor guardado não está certo.';
+    const data = { name, target, saved, deadline: fd.get('deadline') || '', emoji: fd.get('emoji') || '🎯' };
+    state.goals ||= [];
+    if (isNew) state.goals.push({ id: uid(), created: Date.now(), ...data });
+    else Object.assign(state.goals.find((x) => x.id === g.id), data);
+    persist();
+    toast(isNew ? 'Meta criada' : 'Meta atualizada');
+  }, { extra });
+  const sync = () => {
+    const f = form.elements;
+    const t = parseMoney(f.target.value), sv = f.saved.value ? parseMoney(f.saved.value) : 0;
+    let hint = '';
+    if (t > 0) {
+      const p = goalPlan({ target: t, saved: sv || 0, deadline: f.deadline.value }, cap.sobra, today);
+      if (p.done) hint = 'Você já tem esse valor. 🎉';
+      else if (f.deadline.value) {
+        hint = `Guarde ${money(p.perMonth)} por mês (${p.monthsLeft} ${p.monthsLeft === 1 ? 'mês' : 'meses'}). `;
+        hint += { tranquila: 'Cabe tranquilo no que costuma sobrar.', apertada: 'Dá, mas fica apertado.', dificil: cap.sobra > 0 ? `Difícil: costuma sobrar ${money(cap.sobra)}.${p.eta ? ` Prazo realista: ${monthYearShort(p.eta)}.` : ''}` : 'Hoje não está sobrando dinheiro.', vencida: 'Esse mês já passou.' }[p.status];
+      } else hint = p.eta ? `Sem prazo: guardando ${money(p.comfy)} por mês (metade do que costuma sobrar), chega em ${monthYearShort(p.eta)}.` : 'Hoje não está sobrando dinheiro para guardar.';
+    }
+    $('#goal-hint').textContent = hint;
+  };
+  form.oninput = sync;
+  sync();
+}
+function goalDeposit(g) {
+  openSheet(`${esc(g.emoji || '🎯')} ${esc(g.name)}`, `
+    <div class="field"><span>Valor</span><input class="money-in" name="amount" inputmode="decimal" placeholder="R$ 0,00" autofocus aria-label="Valor"></div>
+    <div class="field">${chipGroup('dir', [['in', 'Guardei'], ['out', 'Tirei da meta']], 'in')}</div>
+    <p class="muted small">Guardado até agora: ${money(g.saved || 0)} de ${money(g.target)}.</p>`, (fd) => {
+    const v = parseMoney(fd.get('amount'));
+    if (!(v > 0)) return 'Digite o valor.';
+    const out = fd.get('dir') === 'out';
+    g.saved = round2(Math.max(0, (g.saved || 0) + (out ? -v : v)));
+    persist();
+    toast(out ? `Retirado ${money(v)} de ${g.name}` : g.saved >= g.target ? `Meta "${g.name}" batida! 🎉` : `✓ ${money(v)} guardados em ${g.name}`, 3000);
+  }, { submitLabel: 'Salvar' });
+  form.oninput = null;
 }
 
 // ---------- Despesas fixas ----------
@@ -352,10 +493,36 @@ function expenseItem(x) {
     else how += ` · ${x.n}x de ${per}`;
   }
   if (e.recurring) how += ' · todo mês';
-  return `<button class="item" data-act="edit-expense" data-id="${e.id}">
+  const st = itemPaid(x);
+  const late = !st.paid && x.date < today;
+  const label = st.card ? (st.parts > 1 ? (st.paidParts ? `${st.paidParts} de ${st.parts} faturas pagas` : 'na fatura') : st.paid ? 'fatura paga' : 'na fatura') : st.paid ? 'pago' : late ? 'atrasado' : 'a pagar';
+  const cls = st.paid ? 'good' : late ? 'bad' : st.card ? '' : 'warn';
+  const btn = st.card
+    ? `data-act="inv-toggle" data-card="${st.card.id}" data-key="${st.key}"`
+    : `data-act="pay-item" data-key="${esc(st.key)}" data-paid="${st.paid ? 1 : 0}"`;
+  return `<div class="fx-row g ${st.paid ? 'done' : ''}">
+    <button class="fx-check ${st.paid ? 'on' : late ? 'late' : ''}" ${btn} aria-label="${st.paid ? 'Desmarcar pagamento de' : 'Marcar como pago:'} ${esc(e.desc || c.name)}">${st.paid ? '✓' : ''}</button>
+    <button class="item" data-act="edit-expense" data-id="${e.id}">
     <span class="ic" style="background:${c.color}22">${c.icon}</span>
-    <div class="mid"><b>${esc(e.desc || c.name)}</b><span>${esc(how)}</span></div>
-    <div class="val">${money(x.amount)}</div></button>`;
+    <div class="mid"><b>${esc(e.desc || c.name)}</b><span>${esc(how)} · <em class="${cls}">${label}</em></span></div>
+    <div class="val">${money(x.amount)}</div></button></div>`;
+}
+// Pago ou não: fora do cartão pela própria marcação; no cartão, pela fatura em que a compra caiu.
+function itemPaid(x) {
+  const e = x.expense;
+  if (e.method === 'cartao') {
+    const card = state.cards.find((k) => k.id === e.cardId);
+    if (!card) return { paid: false, key: '' };
+    const key = invoiceKey(card, x.date);
+    const inv = invoice(state, card, key, today);
+    // compra parcelada: conta como pago só o que já caiu em fatura paga
+    const parts = installmentsOf(e);
+    const paidParts = parts.filter((p) => invoice(state, card, addMonths(key, p.offset), today).paid);
+    const paidAmount = round2(paidParts.reduce((s, p) => s + p.amount, 0));
+    return { paid: inv.paid, card, key, inv, parts: parts.length, paidParts: paidParts.length, paidAmount: Math.min(paidAmount, x.amount) };
+  }
+  const paid = isPaidDirect(state, x);
+  return { paid, key: payKey(x), paidAmount: paid ? x.amount : 0 };
 }
 
 // ---------- Cartões ----------
@@ -513,6 +680,7 @@ function expenseForm(e, preset = {}) {
     <div class="field">Categoria${chipGroup('category', CATEGORIES.map((c) => [c.id, `${c.icon} ${c.name}`]), e.category)}</div>
     <div class="field"><span id="date-label">Data</span><input type="date" name="date" value="${e.date}" required></div>
     <label class="check" id="rec-row"><input type="checkbox" name="recurring" ${e.recurring ? 'checked' : ''}> Repete todo mês, sem fim (aluguel, internet, assinatura)</label>
+    <label class="check" id="paid-row"><input type="checkbox" name="paidNow" ${isNew ? (e.date <= today ? 'checked' : '') : state.paid[`gasto:${e.id}`] === false ? '' : 'checked'}> Já foi pago</label>
     <p class="hint" id="exp-hint"></p>`;
   const extra = isNew ? '' : `<div class="btn-row">${e.recurring && !e.endYm ? `<button type="button" class="btn" data-act="stop-expense" data-id="${e.id}">Parar de repetir</button>` : ''}<button type="button" class="btn danger" data-act="del-expense" data-id="${e.id}">Apagar</button></div>`;
   const read = () => {
@@ -531,14 +699,22 @@ function expenseForm(e, preset = {}) {
     const cardId = r.method === 'cartao' ? fd.get('cardId') : '';
     if (r.method === 'cartao' && !cardId) return 'Cadastre um cartão primeiro ou escolha outra forma de pagamento.';
     const data = { amount: r.total, desc: fd.get('desc').trim(), date: r.date || today, method: r.method, cardId, installments: r.n, startAt: r.startAt, category: fd.get('category'), recurring: r.recurring };
-    if (isNew) state.expenses.push({ id: uid(), created: Date.now(), ...data });
+    const newId = isNew ? uid() : e.id;
+    if (isNew) state.expenses.push({ id: newId, created: Date.now(), ...data });
     else Object.assign(state.expenses.find((x) => x.id === e.id), data);
+    const single = r.method !== 'cartao' && !r.recurring && r.n === 1;
+    const pk = `gasto:${newId}`;
+    if (single) state.paid[pk] = form.elements.paidNow.checked ? (state.paid[pk] || Date.now()) : false;
+    else delete state.paid[pk];
     persist();
     toast(isNew ? (r.recurring ? 'Despesa fixa salva' : 'Gasto lançado') : 'Gasto atualizado');
   }, { extra });
   let lastN = 0;
-  const sync = () => {
+  let paidTouched = false;
+  const sync = (ev) => {
     const f = form.elements;
+    if (ev?.target?.name === 'paidNow') paidTouched = true;
+    if (isNew && !paidTouched && f.date.value) f.paidNow.checked = f.date.value <= today;
     const nNow = f.recurring.checked ? 1 : +f.installments.value;
     if (nNow !== lastN) {
       const cur = Math.min(+f.startAt.value || e.startAt || 2, nNow);
@@ -549,6 +725,7 @@ function expenseForm(e, preset = {}) {
     $('#card-part').hidden = r.method !== 'cartao';
     $('#inst-part').hidden = r.recurring;
     $('#rec-row').hidden = r.n > 1;
+    $('#paid-row').hidden = r.method === 'cartao' || r.recurring || r.n > 1;
     $('#multi-part').hidden = r.n < 2;
     $('#start-part').hidden = !r.ongoing;
     $('#amount-label').textContent = r.n > 1 && f.amountMode.value === 'parcela' ? 'Valor de cada parcela' : r.n > 1 ? 'Valor total' : 'Valor';
@@ -720,6 +897,19 @@ document.addEventListener('click', (e) => {
     case 'new-expense': closeSheet(); expenseForm(); break;
     case 'new-fixed': closeSheet(); expenseForm(null, { recurring: true, method: 'pix', category: 'casa' }); break;
     case 'add-menu': addMenu(); break;
+    case 'ptab': profTab = el.dataset.t; render(); animateView('enter'); break;
+    case 'new-goal': closeSheet(); goalForm(); break;
+    case 'new-reserve': {
+      const cap = savingCapacity(state, today);
+      profTab = 'metas'; render();
+      goalForm(null, { name: 'Reserva de emergência', emoji: '🛟', target: round2(Math.max(cap.out, 0) * 6) || '' });
+      break;
+    }
+    case 'edit-goal': goalForm((state.goals || []).find((x) => x.id === id)); break;
+    case 'goal-deposit': goalDeposit((state.goals || []).find((x) => x.id === id)); break;
+    case 'del-goal':
+      if (confirmBox('Apagar esta meta?')) { state.goals = (state.goals || []).filter((x) => x.id !== id); persist(); closeSheet(); render(); toast('Meta apagada'); }
+      break;
     case 'theme': state.settings.theme = el.dataset.t; applyTheme(); persist(); render(); break;
     case 'fix-pay': {
       const k = fixKey(id, ymOf(today));
@@ -729,6 +919,27 @@ document.addEventListener('click', (e) => {
       break;
     }
     case 'edit-expense': expenseForm(state.expenses.find((x) => x.id === id)); break;
+    case 'pay-item': {
+      const k = el.dataset.key;
+      const wasPaid = el.dataset.paid === '1';
+      state.paid[k] = wasPaid ? false : Date.now();
+      persist();
+      toast(wasPaid ? 'Marcado como a pagar' : '✓ Marcado como pago');
+      if (sheet.open && !form.elements.method) { const al = alerts(state, today); openSheet('Avisos', al.length ? al.map(alertHtml).join('') : '<p class="muted" style="padding:16px 0;text-align:center">Tudo em dia. Nenhum aviso agora.</p>', null); }
+      render();
+      break;
+    }
+    case 'inv-toggle': {
+      const c = state.cards.find((x) => x.id === el.dataset.card);
+      const key = el.dataset.key;
+      const inv = invoice(state, c, key, today);
+      const k = `${c.id}:${key}`;
+      if (inv.paid && !state.paid[k]) { toast('Essa fatura venceu antes de você começar a usar o app e já conta como paga.'); break; }
+      if (state.paid[k]) { delete state.paid[k]; toast(`Fatura ${c.name} de ${monthName(key).split(' de ')[0]} voltou a ficar em aberto`); }
+      else { state.paid[k] = Date.now(); toast(`✓ Fatura ${c.name} de ${monthName(key).split(' de ')[0]} paga (${money(inv.total)})`, 3400); }
+      persist(); render();
+      break;
+    }
     case 'new-income': closeSheet(); incomeForm(); break;
     case 'edit-income': incomeForm(state.incomes.find((x) => x.id === id)); break;
     case 'new-card': {
@@ -752,7 +963,9 @@ document.addEventListener('click', (e) => {
     }
     case 'del-expense':
       if (confirmBox('Apagar este gasto?' + (state.expenses.find((x) => x.id === id)?.recurring ? ' Ele some de todos os meses. Para manter o histórico, use "Parar de repetir".' : ''))) {
-        state.expenses = state.expenses.filter((x) => x.id !== id); persist(); closeSheet(); render(); toast('Gasto apagado');
+        state.expenses = state.expenses.filter((x) => x.id !== id);
+        for (const k of Object.keys(state.paid)) if (k.split(':')[1] === id && /^(gasto|parc|fixa):/.test(k)) delete state.paid[k];
+        persist(); closeSheet(); render(); toast('Gasto apagado');
       }
       break;
     case 'stop-expense': {
