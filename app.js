@@ -13,6 +13,18 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const icon = (id) => `<svg aria-hidden="true"><use href="#i-${id}"/></svg>`;
 
 let state = load();
+function applyTheme() {
+  const t = state.settings.theme === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#eef6fb' : '#02050b');
+  try { localStorage.setItem('meubolso.theme', t); } catch {}
+  // ícone acompanha o tema (aba do navegador e "Adicionar à Tela de Início" do iPhone)
+  const swap = (sel, re, light, dark) => { const l = document.querySelector(sel); if (l) l.href = l.getAttribute('href').replace(re, t === 'light' ? light : dark); };
+  swap('link[rel="icon"]', /icon(-light)?\.svg$/, 'icon-light.svg', 'icon.svg');
+  swap('link[rel="apple-touch-icon"]', /icon(-light)?-180\.png$/, 'icon-light-180.png', 'icon-180.png');
+}
+const iconBase = () => (document.querySelector('link[rel="apple-touch-icon"]')?.getAttribute('href') || '').replace(/icon(-light)?-180\.png$/, '');
+applyTheme();
 let view = 'inicio';
 let today = todayStr();
 let ym = ymOf(today);
@@ -40,17 +52,47 @@ function toast(msg, ms = 2600) {
 }
 
 // ---------- navegação ----------
+function animateView(cls) {
+  const v = $('#view');
+  v.classList.remove('enter', 'enter-l', 'enter-r');
+  void v.offsetWidth; // reinicia a animação
+  v.classList.add(cls);
+}
 function go(v) {
+  const changed = v !== view;
   view = v;
   filter = 'todos';
   render();
   window.scrollTo(0, 0);
+  if (changed) animateView('enter');
 }
+// lente de vidro que desliza até a aba aberta
+function moveLens() {
+  const bar = $('.tabbar');
+  if (!bar) return;
+  let lens = bar.querySelector('.tab-lens');
+  if (!lens) { lens = document.createElement('span'); lens.className = 'tab-lens'; bar.prepend(lens); }
+  const on = bar.querySelector('button.on');
+  if (!on) { lens.style.opacity = '0'; return; }
+  const b = bar.getBoundingClientRect(), r = on.getBoundingClientRect();
+  const x = r.left - b.left - bar.clientLeft, w = r.width;
+  const moved = lens.dataset.x && Math.abs(+lens.dataset.x - x) > 1;
+  if (!lens.dataset.x) lens.style.transition = 'none';
+  lens.style.opacity = '1';
+  lens.style.width = `${w}px`;
+  lens.style.transform = `translateX(${x}px)`;
+  if (!lens.dataset.x) { void lens.offsetWidth; lens.style.transition = ''; }
+  lens.dataset.x = x;
+  if (moved) { lens.classList.remove('moving'); void lens.offsetWidth; lens.classList.add('moving'); }
+}
+window.addEventListener('resize', () => { const l = $('.tab-lens'); if (l) delete l.dataset.x; moveLens(); });
 function render() {
   today = todayStr();
+  applyTheme();
   $$('.tabbar [data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
   const html = { inicio: viewHome, gastos: viewExpenses, cartoes: viewCards, rendas: viewIncomes, fixas: viewFixed, perfil: viewProfile, ajustes: viewSettings }[view]();
   $('#view').innerHTML = html;
+  requestAnimationFrame(moveLens);
 }
 
 function monthNav() {
@@ -85,6 +127,7 @@ function viewHome() {
       <div class="stat"><span class="lab">${icon('in')} Entradas</span><b>${money(s.income)}</b></div>
       <div class="stat"><span class="lab">${icon('out')} Saídas</span><b>${money(s.out)}</b></div>
     </div>
+    ${s.pendingFixed > 0 ? `<button class="pending-line" data-view="fixas"><span>${icon('repeat')} Fixas a pagar</span><b>${money(s.pendingFixed)}</b></button>` : ''}
     <div class="methods">
       ${s.byMethod.pix ? `<span>Pix <b>${money(s.byMethod.pix)}</b></span>` : ''}
       ${s.byMethod.debito ? `<span>Débito <b>${money(s.byMethod.debito)}</b></span>` : ''}
@@ -113,7 +156,7 @@ function viewHome() {
   for (let k = -5; k <= 0; k++) {
     const m = addMonths(ym, k);
     const sm = monthSummary(state, m, today);
-    months.push({ ym: m, income: sm.income, out: sm.out, current: k === 0 });
+    months.push({ ym: m, income: sm.income, out: sm.planned, current: k === 0 });
   }
   html += `<h2>Últimos 6 meses</h2><div class="card">${bars(months)}
     <div class="keys"><span><i style="background:var(--good)"></i>Entradas</span><span><i style="background:var(--out)"></i>Saídas</span><span><i style="background:var(--bad)"></i>Saiu mais do que entrou</span></div></div>`;
@@ -183,8 +226,10 @@ function eventHtml(e) {
 // ---------- Gastos ----------
 function viewExpenses() {
   let list = expensesIn(state, ym);
-  const chips = [['todos', 'Todos'], ['pix', 'Pix'], ['debito', 'Débito'], ['boleto', 'Boleto'], ['dinheiro', 'Dinheiro'], ...state.cards.map((c) => ['card:' + c.id, c.name])];
-  if (filter.startsWith('card:')) list = list.filter((x) => x.expense.method === 'cartao' && x.expense.cardId === filter.slice(5));
+  const chips = [['todos', 'Todas'], ['fixas', 'Fixas'], ['credito', 'Crédito'], ['pix', 'Pix'], ['debito', 'Débito']];
+  if (!chips.some(([id]) => id === filter)) filter = 'todos';
+  if (filter === 'fixas') list = list.filter((x) => x.expense.recurring);
+  else if (filter === 'credito') list = list.filter((x) => x.expense.method === 'cartao');
   else if (filter !== 'todos') list = list.filter((x) => x.expense.method === filter);
   const total = round2(list.reduce((s, x) => s + x.amount, 0));
   let html = `<div class="top">${monthNav()}</div>
@@ -372,7 +417,15 @@ function viewIncomes() {
 // ---------- Ajustes ----------
 function viewSettings() {
   const canNotify = 'Notification' in window;
+  const th = state.settings.theme || 'dark';
   return `<div class="top"><button class="icon-btn" data-view="inicio" aria-label="Voltar">${icon('left')}</button><h1 style="flex:1">Ajustes</h1></div>
+    <div class="card" style="margin-bottom:12px">
+      <b>Tema</b>
+      <div class="theme-pick" role="radiogroup" aria-label="Tema">
+        <button class="theme-opt ${th === 'dark' ? 'on' : ''}" data-act="theme" data-t="dark" role="radio" aria-checked="${th === 'dark'}"><span class="sw dark"><img src="${iconBase()}icon.svg" alt=""></span>Escuro</button>
+        <button class="theme-opt ${th === 'light' ? 'on' : ''}" data-act="theme" data-t="light" role="radio" aria-checked="${th === 'light'}"><span class="sw light"><img src="${iconBase()}icon-light.svg" alt=""></span>Claro</button>
+      </div>
+    </div>
     <div class="card">
       <b>Lembretes</b>
       <p class="muted small" style="margin:6px 0 10px">Avisa quando uma fatura está para vencer ou o limite está perto do fim. O aviso aparece quando o app é aberto ou está aberto; o celular não deixa um app da web avisar com ele fechado.</p>
@@ -402,11 +455,19 @@ function openSheet(title, body, submit, { submitLabel = 'Salvar', extra = '' } =
     ${body}<div class="err" id="f-err"></div>
     ${submit ? `<button class="btn primary block" type="submit">${submitLabel}</button>` : ''}${extra}`;
   onSubmit = submit;
+  clearTimeout(closeSheet.t);
+  sheet.classList.remove('closing');
   if (!sheet.open) sheet.showModal();
+  else { form.classList.remove('morph'); void form.offsetWidth; form.classList.add('morph'); }
   const first = form.querySelector('[autofocus]');
   if (first && matchMedia('(pointer:fine)').matches) first.focus();
 }
-const closeSheet = () => sheet.open && sheet.close();
+function closeSheet() {
+  if (!sheet.open || sheet.classList.contains('closing')) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { sheet.close(); return; }
+  sheet.classList.add('closing');
+  closeSheet.t = setTimeout(() => { sheet.classList.remove('closing'); if (sheet.open) sheet.close(); }, 230);
+}
 form.addEventListener('submit', (e) => {
   e.preventDefault();
   if (!onSubmit) return;
@@ -653,12 +714,13 @@ document.addEventListener('click', (e) => {
   const a = el.dataset.act;
   const id = el.dataset.id;
   switch (a) {
-    case 'month': ym = addMonths(ym, +el.dataset.d); render(); break;
+    case 'month': ym = addMonths(ym, +el.dataset.d); render(); animateView(+el.dataset.d < 0 ? 'enter-l' : 'enter-r'); break;
     case 'filter': filter = el.dataset.f; render(); break;
     case 'close': closeSheet(); break;
     case 'new-expense': closeSheet(); expenseForm(); break;
     case 'new-fixed': closeSheet(); expenseForm(null, { recurring: true, method: 'pix', category: 'casa' }); break;
     case 'add-menu': addMenu(); break;
+    case 'theme': state.settings.theme = el.dataset.t; applyTheme(); persist(); render(); break;
     case 'fix-pay': {
       const k = fixKey(id, ymOf(today));
       const x = state.expenses.find((y) => y.id === id);

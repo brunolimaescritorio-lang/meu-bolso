@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <clipPath id="sq"><rect width="512" height="512" rx="112"/></clipPath>
+<g clip-path="url(#sq)">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cfe6ff"/><stop offset=".55" stop-color="#e6f4ff"/><stop offset="1" stop-color="#d4f7e6"/></linearGradient>
+    <radialGradient id="b1" cx=".18" cy=".14" r=".55"><stop offset="0" stop-color="#5aa9ff"/><stop offset="1" stop-color="#5aa9ff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="b2" cx=".9" cy=".88" r=".55"><stop offset="0" stop-color="#3ddc97"/><stop offset="1" stop-color="#3ddc97" stop-opacity="0"/></radialGradient>
+    <radialGradient id="b3" cx=".95" cy=".2" r=".4"><stop offset="0" stop-color="#7dd3fc" stop-opacity=".8"/><stop offset="1" stop-color="#06b6d4" stop-opacity="0"/></radialGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".5" stop-color="#fff" stop-opacity=".42"/><stop offset="1" stop-color="#fff" stop-opacity=".32"/></linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".45" stop-color="#fff" stop-opacity=".25"/><stop offset="1" stop-color="#fff" stop-opacity=".6"/></linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22c55e"/><stop offset="1" stop-color="#1a73e8"/></linearGradient>
+    <linearGradient id="coin" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3ddc97"/><stop offset="1" stop-color="#1a73e8"/></linearGradient>
+    <filter id="frost" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="18"/></filter>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#1a4a8a" flood-opacity=".28"/></filter>
+    <clipPath id="cardclip"><rect x="92" y="176" width="328" height="226" rx="52"/></clipPath>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <rect width="512" height="512" fill="url(#b1)"/>
+  <rect width="512" height="512" fill="url(#b3)"/>
+  <rect width="512" height="512" fill="url(#b2)"/>
+  <!-- cartão de trás (verde-azul) -->
+  <rect x="128" y="112" width="270" height="170" rx="40" transform="rotate(-10 263 197)" fill="url(#back)" filter="url(#shadow)"/>
+  <rect x="128" y="112" width="270" height="170" rx="40" transform="rotate(-10 263 197)" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="3"/>
+  <!-- carteira de vidro fosco -->
+  <g filter="url(#shadow)"><rect x="92" y="176" width="328" height="226" rx="52" fill="#ffffff" fill-opacity=".2"/></g>
+  <g clip-path="url(#cardclip)" filter="url(#frost)">
+    <rect x="128" y="112" width="270" height="170" rx="40" transform="rotate(-10 263 197)" fill="url(#back)"/>
+    <rect width="512" height="512" fill="url(#b2)"/>
+  </g>
+  <rect x="92" y="176" width="328" height="226" rx="52" fill="url(#glass)"/>
+  <rect x="93.5" y="177.5" width="325" height="223" rx="50.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+  <!-- presilha com moeda -->
+  <rect x="296" y="244" width="140" height="92" rx="30" fill="#fff" fill-opacity=".55" stroke="#fff" stroke-opacity=".95" stroke-width="3"/>
+  <circle cx="346" cy="290" r="24" fill="url(#coin)"/>
+  <circle cx="346" cy="290" r="24" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="3"/>
+  <path d="M330 280 a20 14 0 0 1 32 0" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/>
+</g></svg>

@@ -221,3 +221,167 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .fx-row em{font-style:normal}
 .fx-sum{display:flex;justify-content:space-between;font-size:14px;margin-top:6px;font-weight:600}
 .fx-check-space{flex:0 0 28px}
+.pending-line{display:flex;justify-content:space-between;align-items:center;width:100%;margin-top:10px;padding:9px 12px;border-radius:12px;border:1px dashed color-mix(in srgb,var(--warn) 55%,transparent);background:color-mix(in srgb,var(--warn) 8%,transparent);color:var(--text);font:inherit;font-size:14px;cursor:pointer}
+.pending-line span{display:flex;align-items:center;gap:6px;color:var(--warn)}
+.pending-line svg{width:15px;height:15px}
+.pending-line b{white-space:nowrap}
+
+/* =========================================================
+   TEMAS + VIDRO (estilo iOS)
+   Escuro: azul-escuro e preto.  Claro: azul e verde.
+   ========================================================= */
+:root,html[data-theme="dark"]{
+  --bg:#02050b;
+  --blob1:#0b2a63;--blob2:#071a3d;--blob3:#0a1f4a;
+  --panel:rgba(20,36,68,.42);--sheet:#0a1428;--surface:rgba(140,180,255,.08);
+  --line:rgba(150,185,255,.14);--glass-hi:rgba(255,255,255,.14);
+  --text:#e9f1ff;--muted:#8fa4c4;
+  --accent:#4f9dff;--accent-ink:#ffffff;--good:#3ddc97;--out:#53688a;--bad:#ff6b6b;--warn:#fbbf24;
+  --card:var(--panel);--tab:rgba(14,26,52,.55);--lens:rgba(120,170,255,.18);--toast:#13213f;
+  color-scheme:dark;
+}
+html[data-theme="light"]{
+  --bg:#e6f1fa;
+  --blob1:#8ec8ff;--blob2:#9ee9c2;--blob3:#a9d4ff;
+  --panel:rgba(255,255,255,.62);--sheet:#f7fbff;--surface:rgba(20,90,160,.06);
+  --line:rgba(30,80,140,.13);--glass-hi:rgba(255,255,255,.9);
+  --text:#0b1d33;--muted:#57708c;
+  --accent:#1a73e8;--accent-ink:#ffffff;--good:#0c9a62;--out:#a6b6c8;--bad:#d93b36;--warn:#b7791f;
+  --card:var(--panel);--tab:rgba(255,255,255,.6);--lens:rgba(26,115,232,.12);--toast:#ffffff;
+  color-scheme:light;
+}
+
+/* fonte da Apple (SF Pro no iPhone e no Mac) */
+html,body,button,input,select{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Helvetica Neue",system-ui,sans-serif;letter-spacing:-.01em}
+h1,.hero .big,.profile-name,.profile-score b{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Helvetica Neue",system-ui,sans-serif;letter-spacing:-.02em}
+
+/* fundo com manchas de cor por trás do vidro */
+html,body{background:var(--bg)}
+body::before{content:"";position:fixed;inset:-10%;z-index:-1;pointer-events:none;
+  background:radial-gradient(40% 35% at 12% 8%,var(--blob1),transparent 70%),
+             radial-gradient(45% 40% at 95% 45%,var(--blob2),transparent 70%),
+             radial-gradient(50% 40% at 20% 100%,var(--blob3),transparent 70%),var(--bg)}
+
+/* painéis de vidro */
+.card,.chip,.profile-btn,.icon-btn.glass{background:var(--panel);-webkit-backdrop-filter:blur(22px) saturate(170%);backdrop-filter:blur(22px) saturate(170%);border:1px solid var(--line);box-shadow:inset 0 1px 0 var(--glass-hi),0 8px 24px rgba(0,0,0,.12)}
+.card{border-radius:24px}
+.hero{border-radius:28px}
+.stat{border-radius:18px;background:var(--surface);border:1px solid var(--line)}
+.item .ic{border-radius:13px}
+.btn{border-radius:14px}
+.btn.primary{box-shadow:0 6px 18px color-mix(in srgb,var(--accent) 35%,transparent)}
+.chip.on{background:color-mix(in srgb,var(--accent) 18%,transparent);border-color:color-mix(in srgb,var(--accent) 55%,transparent);color:var(--accent)}
+.pill.paga{border-color:color-mix(in srgb,var(--good) 45%,transparent)}
+.hint{color:var(--accent)}
+.hero .big.good{color:var(--good)}
+#toast{background:var(--toast);border:1px solid var(--line);box-shadow:0 10px 30px rgba(0,0,0,.25)}
+dialog{background:var(--sheet);border-top:1px solid var(--line)}
+html[data-theme="light"] dialog::backdrop{background:rgba(10,30,60,.35)}
+.icon-btn{border-radius:50%;color:var(--text)}
+.top-actions{gap:8px;align-items:center}
+.top-actions .icon-btn{background:var(--panel);-webkit-backdrop-filter:blur(22px) saturate(170%);backdrop-filter:blur(22px) saturate(170%);border:1px solid var(--line);box-shadow:inset 0 1px 0 var(--glass-hi)}
+.month{background:var(--panel);-webkit-backdrop-filter:blur(22px);backdrop-filter:blur(22px);border:1px solid var(--line);border-radius:999px;padding:2px 4px;box-shadow:inset 0 1px 0 var(--glass-hi)}
+.month .icon-btn{width:34px;height:34px}
+.fx-check.on{background:var(--good);border-color:var(--good);color:#fff}
+
+/* barra de baixo: cápsula de vidro flutuante, + no centro */
+.app{padding-bottom:calc(118px + var(--safe-b))}
+.tabbar{left:12px;right:12px;bottom:calc(10px + var(--safe-b));height:66px;padding:0 6px;border-radius:33px;border:1px solid var(--line);
+  background:var(--tab);-webkit-backdrop-filter:blur(26px) saturate(180%);backdrop-filter:blur(26px) saturate(180%);
+  box-shadow:inset 0 1px 0 var(--glass-hi),0 12px 32px rgba(0,0,0,.28);
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 66px repeat(3,minmax(0,1fr));align-items:center;max-width:560px;margin:0 auto}
+.tabbar button{height:54px;border-radius:27px;margin:0 1px;gap:3px;font-size:10.5px;color:var(--muted);transition:background .2s,color .2s}
+.tabbar button svg{width:22px;height:22px}
+.tabbar button.on{color:var(--accent);background:var(--lens);box-shadow:inset 0 1px 0 var(--glass-hi);border:1px solid var(--line)}
+.tabbar .add{width:60px;height:60px;border-radius:50%;margin-top:-30px;justify-self:center;background:var(--accent);color:#fff;border:1px solid rgba(255,255,255,.45);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 10px 26px color-mix(in srgb,var(--accent) 45%,transparent)}
+.tabbar .add svg{width:28px;height:28px}
+#toast{bottom:calc(96px + var(--safe-b))}
+@media (max-width:360px){.tabbar{left:8px;right:8px;grid-template-columns:repeat(3,minmax(0,1fr)) 58px repeat(3,minmax(0,1fr))}.tabbar .add{width:52px;height:52px}.tabbar button span{font-size:9.5px}}
+
+/* tema: seletor em Ajustes */
+.theme-pick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.theme-opt{border:2px solid var(--line);border-radius:18px;padding:10px;cursor:pointer;background:none;color:var(--text);font-weight:600;font-size:14px;display:flex;flex-direction:column;gap:8px;align-items:center}
+.theme-opt.on{border-color:var(--accent)}
+.theme-opt .sw{width:100%;height:58px;border-radius:12px;border:1px solid var(--line)}
+.theme-opt .sw.dark{background:radial-gradient(60% 70% at 20% 20%,#0b2a63,transparent),radial-gradient(60% 70% at 90% 80%,#0a1f4a,transparent),#02050b}
+.theme-opt .sw.light{background:radial-gradient(60% 70% at 20% 20%,#8ec8ff,transparent),radial-gradient(60% 70% at 90% 80%,#9ee9c2,transparent),#e6f1fa}
+.card.ccard{border-left:4px solid var(--c)}
+
+/* ===== Degradês mais fortes no fundo ===== */
+:root,html[data-theme="dark"]{--blob1:#1d4fd6;--blob2:#0b5f8f;--blob3:#2a2f9e;--blob4:#062a6b}
+html[data-theme="light"]{--bg:#e3effa;--blob1:#5aa9ff;--blob2:#44d98c;--blob3:#38bdf8;--blob4:#a7f3d0}
+body::before{inset:-20%;
+  background:radial-gradient(38% 32% at 10% 6%,var(--blob1),transparent 72%),
+             radial-gradient(42% 36% at 96% 30%,var(--blob2),transparent 72%),
+             radial-gradient(46% 38% at 8% 62%,var(--blob3),transparent 72%),
+             radial-gradient(48% 40% at 88% 96%,var(--blob4),transparent 72%),var(--bg);
+  animation:drift 38s ease-in-out infinite alternate}
+html[data-theme="dark"] body::before,:root:not([data-theme]) body::before{opacity:.9}
+@keyframes drift{0%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(-3%,2%,0) scale(1.06)}100%{transform:translate3d(2%,-2%,0) scale(1.03)}}
+
+/* ===== Contador do sino (estilo iPhone) ===== */
+.icon-btn{overflow:visible}
+.icon-btn .dot{top:-5px;right:-5px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#ff3b30;color:#fff;font-size:12px;font-weight:600;line-height:20px;display:block;text-align:center;
+  border:2px solid var(--bg);box-shadow:0 2px 6px rgba(255,59,48,.45);font-variant-numeric:tabular-nums}
+
+/* ===== Animações de vidro líquido ===== */
+:root{--spring:cubic-bezier(.34,1.45,.55,1);--soft:cubic-bezier(.22,1,.36,1)}
+
+/* lente que desliza entre as abas */
+.tabbar{position:fixed}
+.tabbar button.on{background:none;border-color:transparent;box-shadow:none}
+.tab-lens{position:absolute;top:5px;left:0;height:54px;width:60px;border-radius:27px;pointer-events:none;z-index:0;
+  background:var(--lens);border:1px solid var(--line);
+  box-shadow:inset 0 1px 0 var(--glass-hi),inset 0 -6px 14px color-mix(in srgb,var(--accent) 10%,transparent);
+  -webkit-backdrop-filter:blur(6px) saturate(200%);backdrop-filter:blur(6px) saturate(200%);
+  transition:transform .55s var(--spring),width .55s var(--spring),opacity .25s}
+.tab-lens.moving{animation:goo .55s var(--soft)}
+@keyframes goo{0%{scale:1 1}35%{scale:1.22 .86}70%{scale:.96 1.04}100%{scale:1 1}}
+.tabbar button{position:relative;z-index:1}
+.tabbar button.on svg{animation:bump .5s var(--spring)}
+@keyframes bump{0%{transform:scale(.8)}60%{transform:scale(1.15)}100%{transform:scale(1)}}
+
+/* troca de tela: o conteúdo surge do vidro embaçado */
+#view.enter{animation:glassIn .5s var(--soft)}
+#view.enter-l{animation:glassL .45s var(--soft)}
+#view.enter-r{animation:glassR .45s var(--soft)}
+@keyframes glassIn{from{opacity:0;filter:blur(12px) saturate(1.6);transform:scale(.965) translateY(10px)}to{opacity:1;filter:none;transform:none}}
+@keyframes glassL{from{opacity:0;filter:blur(10px);transform:translateX(-28px) scale(.98)}to{opacity:1;filter:none;transform:none}}
+@keyframes glassR{from{opacity:0;filter:blur(10px);transform:translateX(28px) scale(.98)}to{opacity:1;filter:none;transform:none}}
+
+/* janelas (folhas) sobem como uma gota de vidro */
+dialog[open]{animation:sheetIn .55s var(--spring)}
+dialog.closing{animation:sheetOut .24s ease-in forwards}
+@keyframes sheetIn{0%{transform:translateY(70%) scale(.9);border-radius:48px;filter:blur(10px);opacity:.2}60%{filter:none;opacity:1}100%{transform:none}}
+@keyframes sheetOut{to{transform:translateY(60%) scale(.94);filter:blur(8px);opacity:0}}
+dialog::backdrop{-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);animation:fadeIn .3s ease}
+@keyframes fadeIn{from{opacity:0}}
+#sheet-form.morph{animation:morph .4s var(--soft)}
+@keyframes morph{from{opacity:0;filter:blur(8px);transform:scale(.97)}to{opacity:1;filter:none;transform:none}}
+
+/* toque: o vidro afunda e volta com mola */
+.btn,.chip,.icon-btn,.item,.card button,.theme-opt,.fx-check,.profile-btn,.ccard,.pending-line,.tabbar button{transition:transform .45s var(--spring),background .2s,color .2s}
+.btn:active,.chip:active,.icon-btn:active,.theme-opt:active,.profile-btn:active,.pending-line:active{transform:scale(.93)}
+.item:active,.ccard:active{transform:scale(.98)}
+.tabbar button:active{transform:scale(.9)}
+.tabbar .add{transition:transform .45s var(--spring)}
+.tabbar .add:active{transform:scale(.84) rotate(90deg)}
+#toast{transition:opacity .3s,transform .5s var(--spring),filter .3s;filter:blur(6px)}
+#toast.show{filter:none}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+
+/* o corpo fica transparente para o degradê aparecer */
+body{background:transparent!important}
+body::before{z-index:-1}
+:root,html[data-theme="dark"]{--blob1:#2563eb;--blob2:#0e7490;--blob3:#3b2fb0;--blob4:#1e40af}
+body::before{background:radial-gradient(55% 40% at 8% 4%,var(--blob1),transparent 70%),
+  radial-gradient(55% 42% at 100% 32%,var(--blob2),transparent 70%),
+  radial-gradient(60% 45% at 0% 66%,var(--blob3),transparent 70%),
+  radial-gradient(65% 45% at 92% 100%,var(--blob4),transparent 70%),var(--bg)}
+html[data-theme="dark"] body::before,:root:not([data-theme]) body::before{opacity:.75}
+.theme-opt .sw{display:grid;place-items:center;height:76px}
+.theme-opt .sw img{width:52px;height:52px;border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,.25)}

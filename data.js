@@ -243,19 +243,24 @@ export function monthSummary(state, ym, today = todayStr()) {
   const incomes = incomesIn(state, ym);
   const income = round2(incomes.reduce((s, i) => s + i.amount, 0));
   const direct = expensesIn(state, ym).filter((x) => x.expense.method !== 'cartao');
-  const directTotal = round2(direct.reduce((s, x) => s + x.amount, 0));
+  // conta fixa fora do cartão só vira saída real depois de marcada como paga
+  const since = state.since || '0000';
+  const isPending = (x) => x.expense.recurring && !state.paid?.[`fixa:${x.expense.id}:${ym}`] && x.date >= since;
+  const pendingFixed = round2(direct.filter(isPending).reduce((s, x) => s + x.amount, 0));
+  const directTotal = round2(direct.filter((x) => !isPending(x)).reduce((s, x) => s + x.amount, 0));
   const invoices = state.cards.map((c) => invoice(state, c, ym, today)).filter((i) => i.total > 0);
   const invoiceTotal = round2(invoices.reduce((s, i) => s + i.total, 0));
-  const out = round2(directTotal + invoiceTotal);
+  const out = round2(directTotal + invoiceTotal); // saída real
+  const planned = round2(out + pendingFixed); // real + fixas ainda a pagar
 
   const byCat = {};
   const add = (cat, v) => (byCat[cat] = round2((byCat[cat] || 0) + v));
   direct.forEach((x) => add(x.expense.category, x.amount));
   invoices.forEach((inv) => inv.items.forEach((it) => add(it.expense.category, it.amount)));
   const byMethod = { pix: 0, debito: 0, boleto: 0, dinheiro: 0, cartao: invoiceTotal };
-  direct.forEach((x) => (byMethod[x.expense.method] = round2(byMethod[x.expense.method] + x.amount)));
+  direct.filter((x) => !isPending(x)).forEach((x) => (byMethod[x.expense.method] = round2(byMethod[x.expense.method] + x.amount)));
 
-  return { ym, income, incomes, directTotal, invoices, invoiceTotal, out, balance: round2(income - out), byCat, byMethod };
+  return { ym, income, incomes, directTotal, invoices, invoiceTotal, out, pendingFixed, planned, balance: round2(income - planned), byCat, byMethod };
 }
 
 // ---------- próximos eventos e avisos ----------
@@ -310,8 +315,8 @@ export function alerts(state, today = todayStr()) {
     else if (left <= 2) out.push({ level: 'warn', text: `${name} (${money(e.amount)}) vence ${left === 0 ? 'hoje' : left === 1 ? 'amanhã' : 'em 2 dias'}.`, action: { fixed: e.id } });
   }
   const s = monthSummary(state, ymOf(today), today);
-  if (s.income > 0 && s.out > s.income) out.push({ level: 'bad', text: `Neste mês as saídas (${money(s.out)}) passam das entradas (${money(s.income)}) em ${money(s.out - s.income)}.` });
-  else if (s.income > 0 && s.out > s.income * 0.9) out.push({ level: 'warn', text: `Você já comprometeu ${Math.round((s.out / s.income) * 100)}% da renda deste mês.` });
+  if (s.income > 0 && s.planned > s.income) out.push({ level: 'bad', text: `Neste mês as saídas (${money(s.planned)}) passam das entradas (${money(s.income)}) em ${money(s.planned - s.income)}.` });
+  else if (s.income > 0 && s.planned > s.income * 0.9) out.push({ level: 'warn', text: `Você já comprometeu ${Math.round((s.planned / s.income) * 100)}% da renda deste mês.` });
   return out;
 }
 
@@ -328,7 +333,7 @@ export const PROFILE_LEVELS = [
 ];
 export const levelOf = (score) => PROFILE_LEVELS.find((l) => score >= l.min);
 const rateScore = (rate) => Math.max(0, Math.min(100, 50 + rate * (50 / 0.3)));
-const monthRate = (m) => (m.income > 0 ? (m.income - m.out) / m.income : m.out > 0 ? -1 : null);
+const monthRate = (m) => (m.income > 0 ? (m.income - m.planned) / m.income : m.planned > 0 ? -1 : null);
 
 export function financialProfile(state, today = todayStr()) {
   const cur = ymOf(today);
@@ -342,7 +347,7 @@ export function financialProfile(state, today = todayStr()) {
     if (ym < sinceYm && k > 0) continue;
     const m = monthSummary(state, ym, today);
     const rate = monthRate(m);
-    if (rate !== null) months.push({ ym, rate, income: m.income, out: m.out, current: k === 0 });
+    if (rate !== null) months.push({ ym, rate, income: m.income, out: m.planned, current: k === 0 });
   }
   if (!months.length) return null;
   const curM = months.find((m) => m.current);
