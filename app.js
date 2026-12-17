@@ -3,7 +3,7 @@ import { invalidate } from './data.js';
 import {
   CATEGORIES, catById, METHODS, parseMoney, money, round2, ymOf, addMonths, todayStr, monthName, dayMonth, daysBetween,
   invoice, invoiceKey, invoiceDates, currentKey, cardUsage, incomesIn, expensesIn, monthSummary, upcoming, alerts, splitInstallments,
-  installmentPlans, capFirst, monthYearShort, financialProfile, PROFILE_LEVELS, levelOf, monthShort,
+  installmentPlans, capFirst, monthYearShort, dateIn, financialProfile, PROFILE_LEVELS, levelOf, monthShort,
 } from './data.js';
 import { donut, bars } from './charts.js';
 
@@ -161,7 +161,9 @@ function planHtml(p) {
 }
 
 function alertHtml(a) {
-  const act = a.action ? `<button class="btn small" data-act="pay" data-card="${a.action.card}" data-key="${a.action.key}">Paguei</button>` : '';
+  const act = !a.action ? '' : a.action.fixed
+    ? `<button class="btn small" data-act="fix-pay" data-id="${a.action.fixed}">Paguei</button>`
+    : `<button class="btn small" data-act="pay" data-card="${a.action.card}" data-key="${a.action.key}">Paguei</button>`;
   return `<div class="alert ${a.level}">${icon('bell')}<span>${esc(a.text)}</span>${act}</div>`;
 }
 function eventHtml(e) {
@@ -231,6 +233,15 @@ function viewProfile() {
 }
 
 // ---------- Despesas fixas ----------
+const fixKey = (id, ymKey) => `fixa:${id}:${ymKey}`;
+function fixedStatus(e, ymKey) {
+  if (e.method === 'cartao') return { kind: 'cartao' };
+  if (state.paid[fixKey(e.id, ymKey)]) return { kind: 'paga' };
+  const due = dateIn(ymKey, +e.date.slice(8));
+  const d = daysBetween(today, due);
+  if (d < 0) return { kind: 'atrasada', days: -d };
+  return { kind: 'aberta', days: d };
+}
 function viewFixed() {
   const cur = ymOf(today);
   let html = `<div class="top"><h1>Despesas fixas</h1><button class="btn small primary" data-act="new-fixed">+ Fixa</button></div>`;
@@ -239,27 +250,40 @@ function viewFixed() {
   const active = all.filter((e) => (!e.endYm || e.endYm >= cur) && ymOf(e.date) <= cur).sort((a, b) => +a.date.slice(8) - +b.date.slice(8));
   const future = all.filter((e) => ymOf(e.date) > cur);
   const ended = all.filter((e) => e.endYm && e.endYm < cur);
-  const day = +today.slice(8);
   const total = round2(active.reduce((s, e) => s + e.amount, 0));
-  const passed = round2(active.filter((e) => +e.date.slice(8) <= day).reduce((s, e) => s + e.amount, 0));
-  html += `<div class="card"><span class="muted small">Total fixo por mês</span><div style="font-size:clamp(22px,7vw,26px);font-weight:750">${money(total)}</div>
-    <span class="muted small">${active.length} ${active.length === 1 ? 'conta' : 'contas'} · já ${passed === total ? 'venceu tudo' : `venceram ${money(passed)}, faltam ${money(round2(total - passed))}`} neste mês</span>
-    ${total ? `<div class="meter thin"><i style="width:${Math.round((passed / total) * 100)}%;background:var(--accent)"></i></div>` : ''}</div>`;
-  const row = (e, note) => {
+  const st = active.map((e) => ({ e, s: fixedStatus(e, cur) }));
+  const paid = round2(st.filter((x) => x.s.kind === 'paga' || x.s.kind === 'cartao').reduce((s, x) => s + x.e.amount, 0));
+  const late = st.filter((x) => x.s.kind === 'atrasada');
+  html += `<div class="card"><span class="muted small">Total fixo de ${monthName(cur).split(' ')[0]}</span><div style="font-size:clamp(22px,7vw,26px);font-weight:750">${money(total)}</div>
+    <div class="fx-sum"><span class="good">Pago ${money(paid)}</span><span>Falta ${money(round2(total - paid))}</span></div>
+    ${total ? `<div class="meter thin"><i style="width:${Math.round((paid / total) * 100)}%;background:var(--accent)"></i></div>` : ''}
+    ${late.length ? `<p class="bad small" style="margin-top:8px">${late.length === 1 ? '1 conta atrasada' : `${late.length} contas atrasadas`}: ${late.map((x) => esc(x.e.desc || catById(x.e.category).name)).join(', ')}</p>` : paid === total && total ? `<p class="good small" style="margin-top:8px">Tudo pago este mês 🎉</p>` : ''}</div>`;
+  const row = (e, s, note) => {
     const c = catById(e.category);
     const card = state.cards.find((k) => k.id === e.cardId);
     const how = e.method === 'cartao' ? (card ? card.name : 'Cartão removido') : METHODS[e.method];
     const d = +e.date.slice(8);
-    const status = note ?? (d <= day ? 'já venceu este mês' : `vence em ${d - day} ${d - day === 1 ? 'dia' : 'dias'}`);
-    return `<button class="item" data-act="edit-expense" data-id="${e.id}" ${e.endYm && e.endYm < cur ? 'style="opacity:.5"' : ''}>
+    let status = note, pill = '';
+    if (!note) {
+      if (s.kind === 'paga') { status = 'paga este mês'; pill = 'paga'; }
+      else if (s.kind === 'cartao') { status = 'vai na fatura do cartão'; }
+      else if (s.kind === 'atrasada') { status = `atrasada há ${s.days} ${s.days === 1 ? 'dia' : 'dias'}`; pill = 'atrasada'; }
+      else status = s.days === 0 ? 'vence hoje' : `vence em ${s.days} ${s.days === 1 ? 'dia' : 'dias'}`;
+    }
+    const check = !note && s.kind !== 'cartao'
+      ? `<button class="fx-check ${s.kind === 'paga' ? 'on' : s.kind === 'atrasada' ? 'late' : ''}" data-act="fix-pay" data-id="${e.id}" aria-label="${s.kind === 'paga' ? 'Desmarcar pagamento de' : 'Marcar como paga:'} ${esc(e.desc || c.name)}">${s.kind === 'paga' ? '✓' : ''}</button>`
+      : (note ? '' : '<span class="fx-check-space" aria-hidden="true"></span>');
+    return `<div class="fx-row ${s?.kind === 'paga' ? 'done' : ''}" ${note ? 'style="opacity:.55"' : ''}>
+      ${check}
+      <button class="item" data-act="edit-expense" data-id="${e.id}">
       <span class="ic" style="background:${c.color}22">${c.icon}</span>
-      <div class="mid"><b>${esc(e.desc || c.name)}</b><span>dia ${d} · ${esc(how)} · ${status}</span></div>
-      <div class="val">${money(e.amount)}</div></button>`;
+      <div class="mid"><b>${esc(e.desc || c.name)}</b><span>dia ${d} · ${esc(how)} · <em class="${pill === 'atrasada' ? 'bad' : pill === 'paga' ? 'good' : ''}">${status}</em></span></div>
+      <div class="val">${money(e.amount)}</div></button></div>`;
   };
-  if (active.length) html += `<h2>Todo mês</h2><div class="card list">${active.map((e) => row(e)).join('')}</div>`;
-  if (future.length) html += `<h2>Começam depois</h2><div class="card list">${future.map((e) => row(e, `começa em ${monthYearShort(ymOf(e.date))}`)).join('')}</div>`;
-  if (ended.length) html += `<h2>Encerradas</h2><div class="card list">${ended.map((e) => row(e, `até ${monthYearShort(e.endYm)}`)).join('')}</div>`;
-  return html + `<p class="muted small" style="margin-top:10px">Toque numa conta para mudar o valor ou usar "Parar de repetir" quando cancelar.</p>`;
+  if (active.length) html += `<h2>${capFirst(monthName(cur))}</h2><div class="card list">${st.map((x) => row(x.e, x.s)).join('')}</div>`;
+  if (future.length) html += `<h2>Começam depois</h2><div class="card list">${future.map((e) => row(e, null, `começa em ${monthYearShort(ymOf(e.date))}`)).join('')}</div>`;
+  if (ended.length) html += `<h2>Encerradas</h2><div class="card list">${ended.map((e) => row(e, null, `até ${monthYearShort(e.endYm)}`)).join('')}</div>`;
+  return html + `<p class="muted small" style="margin-top:10px">Toque no círculo para marcar como paga. Todo mês as contas voltam a ficar em aberto. Toque no nome para mudar o valor ou usar "Parar de repetir".</p>`;
 }
 
 function addMenu() {
@@ -635,6 +659,13 @@ document.addEventListener('click', (e) => {
     case 'new-expense': closeSheet(); expenseForm(); break;
     case 'new-fixed': closeSheet(); expenseForm(null, { recurring: true, method: 'pix', category: 'casa' }); break;
     case 'add-menu': addMenu(); break;
+    case 'fix-pay': {
+      const k = fixKey(id, ymOf(today));
+      const x = state.expenses.find((y) => y.id === id);
+      if (state.paid[k]) { delete state.paid[k]; toast('Pagamento desmarcado'); } else { state.paid[k] = Date.now(); toast(`✓ ${x.desc || 'Conta'} paga`); }
+      persist(); if (sheet.open) closeSheet(); render();
+      break;
+    }
     case 'edit-expense': expenseForm(state.expenses.find((x) => x.id === id)); break;
     case 'new-income': closeSheet(); incomeForm(); break;
     case 'edit-income': incomeForm(state.incomes.find((x) => x.id === id)); break;

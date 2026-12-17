@@ -209,3 +209,15 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .item.level.on{opacity:1;background:color-mix(in srgb,var(--c) 14%,transparent);border-radius:12px;box-shadow:inset 3px 0 0 var(--c)}
 .item.level .ic{font-size:20px;background:color-mix(in srgb,var(--c) 18%,transparent)}
 @keyframes pop{0%{transform:scale(.6);opacity:0}70%{transform:scale(1.1)}100%{transform:scale(1);opacity:1}}
+
+/* Despesas fixas: marcar como paga */
+.fx-row{display:flex;align-items:center;gap:6px}
+.fx-row .item{flex:1;min-width:0}
+.fx-check{flex:0 0 auto;width:28px;height:28px;border-radius:50%;border:2px solid var(--muted);background:none;color:var(--accent-ink);font-weight:800;font-size:15px;display:grid;place-items:center;cursor:pointer;padding:0;transition:background .2s,border-color .2s,transform .15s}
+.fx-check:active{transform:scale(.88)}
+.fx-check.on{background:var(--accent);border-color:var(--accent)}
+.fx-check.late{border-color:var(--bad)}
+.fx-row.done .mid b{text-decoration:line-through;text-decoration-color:var(--muted);opacity:.75}
+.fx-row em{font-style:normal}
+.fx-sum{display:flex;justify-content:space-between;font-size:14px;margin-top:6px;font-weight:600}
+.fx-check-space{flex:0 0 28px}

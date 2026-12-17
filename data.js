@@ -297,6 +297,18 @@ export function alerts(state, today = todayStr()) {
       else if (left <= 3) out.push({ level: 'warn', text: `Fatura ${c.name} de ${money(inv.total)} vence ${left === 0 ? 'hoje' : left === 1 ? 'amanhã' : `em ${left} dias`} (${dayMonth(inv.due)}).`, action: { card: c.id, key } });
     }
   }
+  // contas fixas (fora do cartão) que passaram do dia sem marcar como paga
+  const cur = ymOf(today), since = state.since || '0000';
+  for (const e of state.expenses) {
+    if (!e.recurring || e.method === 'cartao' || ymOf(e.date) > cur || (e.endYm && e.endYm < cur)) continue;
+    if (state.paid?.[`fixa:${e.id}:${cur}`]) continue;
+    const due = dateIn(cur, +e.date.slice(8));
+    if (due < since) continue;
+    const left = daysBetween(today, due);
+    const name = e.desc || 'Conta fixa';
+    if (left < 0) out.push({ level: 'bad', text: `${name} (${money(e.amount)}) venceu dia ${+e.date.slice(8)}. Já pagou?`, action: { fixed: e.id } });
+    else if (left <= 2) out.push({ level: 'warn', text: `${name} (${money(e.amount)}) vence ${left === 0 ? 'hoje' : left === 1 ? 'amanhã' : 'em 2 dias'}.`, action: { fixed: e.id } });
+  }
   const s = monthSummary(state, ymOf(today), today);
   if (s.income > 0 && s.out > s.income) out.push({ level: 'bad', text: `Neste mês as saídas (${money(s.out)}) passam das entradas (${money(s.income)}) em ${money(s.out - s.income)}.` });
   else if (s.income > 0 && s.out > s.income * 0.9) out.push({ level: 'warn', text: `Você já comprometeu ${Math.round((s.out / s.income) * 100)}% da renda deste mês.` });
